@@ -19,7 +19,8 @@ out/
 build/
 dist/
 *.tsbuildinfo
-next-env.d.ts
+# next-env.d.ts is intentionally NOT ignored: CI runs `tsc --noEmit` without a
+# prior build, and that file carries the ambient types Next requires.
 
 # ---- tests ----
 coverage/

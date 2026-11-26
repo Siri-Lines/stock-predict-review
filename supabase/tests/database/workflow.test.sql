@@ -1,7 +1,7 @@
 -- Run with: supabase test db
 -- Covers the business workflow on top of freeze.test.sql
 begin;
-select plan(31);
+select plan(32);
 
 -- ===== user A =====
 select set_config('request.jwt.claims',
@@ -141,6 +141,15 @@ select throws_ok($$insert into public.thesis_events (thesis_id, user_id, event_t
 -- 31
 select throws_ok($$truncate public.thesis_events$$,
   '23000', null, 'TRUNCATE on the event log is blocked');
+
+-- 32. The function-level guard (test 14) is not the only thing preventing a
+-- second review: inserting one directly, as a privileged role that bypasses both
+-- RLS and the app functions, must hit the unique constraint on
+-- reviews.thesis_id. Without it, a single forged INSERT would silently double
+-- count a thesis in every regret statistic.
+select throws_ok($$insert into public.reviews (thesis_id, user_id)
+  values (current_setting('test.t1')::uuid, '11111111-1111-1111-1111-111111111111')$$,
+  '23505', null, 'unique constraint blocks a duplicate review row');
 
 select * from finish();
 rollback;

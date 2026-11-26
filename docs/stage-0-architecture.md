@@ -1,8 +1,8 @@
-# Stage 0 — Foundation (architecture proposal)
+# Stage 0 — Foundation (architecture)
 
-Status: **proposal, awaiting review. No application code has been scaffolded yet.**
-Deliberately so: Stage 0's reviewable output is the set of decisions below, and
-scaffolding first would lock them in before anyone looked at them.
+Status: **approved.** The five open decisions are resolved in §6 and Stage 1 is
+split into 1a / 1b (§5). Stage 1a is implemented and green; 1b waits on review of
+1a.
 
 ---
 
@@ -20,8 +20,8 @@ Measured on this machine, not assumed:
 | Git | 2.55.0 | repo initialised, this commit is the database-layer milestone |
 
 **Database layer is already verified, not proposed.** `supabase db reset` applies
-`20261201000000_core.sql` cleanly; `supabase test db` reports **42 passing
-assertions across 2 files** (11 freeze + 31 workflow). This was re-run from a
+`20261201000000_core.sql` cleanly; `supabase test db` reports **43 passing
+assertions across 2 files** (11 freeze + 32 workflow). This was re-run from a
 clean `db reset` to rule out state carried over from a previous session. The stage
 that the master prompt schedules for *Stage 1* is therefore already done, and
 Stage 1 below shrinks accordingly.
@@ -306,72 +306,99 @@ Scripts in `package.json`: `lint`, `typecheck` (`tsc --noEmit`), `test:unit`
 
 ---
 
-## 5. Stage 1 plan
+## 5. Stage 1, split into 1a and 1b
 
-The master prompt's Stage 1 is "database + tests, then auth wiring, then typed data
-access layer". The first two items are already done and verified (42 assertions),
-so Stage 1 is now:
+Review gates are cheaper than rework, so Stage 1 is split. **1a ends the moment CI
+is green**, and nothing from 1b starts before that review.
 
-1. **Scaffold** — `create-next-app` into the existing root (App Router, TS strict,
-   Tailwind, `src/`), then `shadcn init` with the tokens from §3 overriding
-   shadcn's defaults. Confirm `npm run build` is green before writing any feature
-   code.
-2. **Env contract** — `.env.example` with the three public variables; `.env.local`
-   populated from `supabase status`; `.gitignore` already excludes `.env*`.
-3. **Supabase clients** — `lib/db/client.ts` (browser) and `lib/db/server.ts`
-   (cookie-bound via `@supabase/ssr`). Session refresh in middleware. *Note:* Next
-   16 renamed middleware to `proxy.ts` in some releases; I will confirm against the
-   installed version rather than assume, and the file will be whatever that version
-   documents.
-4. **Generated types** — `npm run db:types`, commit the output. This is what makes
-   the RPC wrappers typed without hand-written interfaces.
-5. **Error mapping** — `lib/db/errors.ts` implementing the table in §1.4, with
-   Vitest coverage of each code (unit test, no database needed).
-6. **Data access layer** — the six wrappers in `lib/db/theses.ts`, each returning
-   `{ ok: true, data } | { ok: false, error: DomainError }`. No throwing across the
-   boundary.
-7. **Zod schemas** — `lib/domain/schemas.ts` mirroring the SQL constraints, with
-   unit tests including the boundary cases the DB tests already pin (probability
-   1 and 99 accepted, 0 and 100 rejected).
-8. **Auth wiring** — login page, sign-out, `auth.users` → session in server
-   components. Enough to establish `auth.uid()` end to end.
-9. **Report** — build status, test counts, what is still stubbed. Then stop and
-   wait, per §10 of the master prompt.
+### Stage 1a — toolchain only
 
-Stage 1 produces no thesis UI. The first thesis form is Stage 2.
+Goal: prove the pipeline works end to end, with no product code in it.
 
----
+1. **Scaffold** — Next 16 App Router, TypeScript, Tailwind v4, `src/` layout, at
+   the repository root. Written by hand rather than via `create-next-app`, because
+   every dependency must be pinned exactly and `create-next-app` emits caret
+   ranges that would then have to be rewritten.
+2. **Exact pins.** No `^`, no `~`. `package-lock.json` is committed, and CI runs
+   `npm ci` so the lockfile is authoritative.
+3. **Token layer** — `src/app/globals.css` under `@theme`, implementing §3,
+   including the locale-dependent `--signal-up` / `--signal-down` mapping.
+4. **Lint / typecheck / unit** — `eslint` (flat config), `tsc --noEmit`, Vitest
+   with one harness test proving the runner and the `@/*` alias resolve.
+5. **CI** — `.github/workflows/ci.yml` with two independent jobs: `quality`
+   (lint, typecheck, unit) and `database` (`supabase start`, `db reset`,
+   `test db`). `database` deliberately has no `needs:` — a broken UI must not be
+   able to hide a broken immutability guarantee.
+6. **Stop.** Green CI, then wait.
 
-## 6. Decisions I want reviewed before scaffolding
+Not in 1a: Supabase clients, generated types, data access layer, auth, shadcn,
+any page that does anything.
 
-1. **No `service_role` key at all** (§1.2). This is the strongest of the
-   recommendations and the easiest to reverse later, but it must be decided now
-   because it determines the env surface and the deployment story.
-2. **TypeScript 7.0.2 vs 5.9.** 7.0 is the native/Go compiler and is what the
-   registry serves as `latest`. It is faster and it is very new; shadcn's codegen
-   and some type-level libraries have historically lagged a major compiler
-   release. My default is to pin **5.9** for a portfolio project where "it builds
-   on a reviewer's machine" beats "it builds 3× faster", and to note the choice in
-   the README. Happy to go to 7 if you prefer currency over stability.
-3. **Gain/loss colours.** Chinese market convention is red = up, green = down; the
-   dark-financial-product look implies the inverse, and the same tokens would be
-   used for probability deltas. The trade journal needs a decision. Whichever way
-   it goes, it becomes `--color-gain` / `--color-loss` so it flips in one place
-   rather than being scattered through components.
-4. **`supabase/seed.sql`.** Currently absent, so `db reset` prints
-   "no files matched pattern". Fine for now; it becomes load-bearing at Stage 5
-   (demo mode), where the demo dataset must be clearly labelled as demo and
-   reproducible. Proposal: add it in Stage 5, not now.
-5. **Repo layout.** App at the repository root rather than nested, because
-   `supabase/` and `docs/` are already at the root and moving them would break the
-   paths the master prompt refers to literally (`supabase/migrations/20261201000000_core.sql`).
+### Stage 1b — data access and auth
+
+7. **Env contract** — `.env.local` from `supabase status`; three public variables,
+   no secret.
+8. **Supabase clients** — browser and cookie-bound server client via
+   `@supabase/ssr`; session refresh in the file the installed Next version
+   documents (16 renamed middleware to `proxy.ts` in recent releases — verified
+   against the installed version, not assumed).
+9. **Generated types** — `supabase gen types typescript --local`, committed.
+10. **Error mapping** — the SQLSTATE table in §1.4, with unit tests per code.
+11. **Data access layer** — six RPC wrappers returning
+    `{ ok: true, data } | { ok: false, error }`. Nothing throws across the
+    boundary.
+12. **Zod schemas** — mirroring the SQL constraints, boundaries included
+    (probability 1 and 99 pass; 0 and 100 fail).
+13. **Auth wiring** — login, sign-out, session in server components. Enough for
+    `auth.uid()` to be real end to end.
+
+Stage 1 produces no thesis UI. The first form is Stage 2.
 
 ---
 
-## 7. What this stage does not do
+## 6. Decisions — resolved
 
-- No application code, no pages, no components. Nothing to click yet.
-- No `package.json`, no dependencies installed.
-- No `seed.sql`.
-- No changes to the provided migration or tests. Nothing in `supabase/` was
-  modified to make anything easier, and nothing needed to be.
+| # | Decision | Outcome |
+|---|---|---|
+| 1 | `service_role` key | **Not used at all.** Demo mode uses anonymous sign-in instead; design recorded in `design-notes.md` §5, implemented in Stage 5. |
+| 2 | TypeScript | **Pinned 5.9.3.** All dependencies exact-pinned, `package-lock.json` committed, CI uses `npm ci`. |
+| 3 | Gain/loss colour | **Token, locale-driven.** `--color-signal-up` / `--color-signal-down` remap under `:lang(zh)`; never colour alone — glyph and numeric delta always accompany. |
+| 4 | `seed.sql` | **Deferred to Stage 5.** Demo data must be reproducible and labelled; there is nothing to seed before then. |
+| 5 | Repo layout | **App at the repository root**, not nested, because the master prompt refers to `supabase/migrations/20261201000000_core.sql` literally. |
+
+Two consequences worth flagging, both now recorded in `design-notes.md`:
+
+- The colour token is switched by `<html lang>`, so **changing the default locale
+  flips every gain/loss colour in the product**. That is why a unit test pins
+  `DEFAULT_LOCALE` — it is a reviewed decision, not a silent one.
+- Demo mode's RLS widening (§5.3 of the design notes) will require the
+  `owns_thesis()` helper that §4 argues for. They ship together, in Stage 5.
+
+---
+
+## 7. Stage 1a — what was built
+
+```
+package.json          npm ci-exact pins, no ranges; lockfile committed
+tsconfig.json         strict + noUncheckedIndexedAccess, @/* alias
+next.config.ts        reactStrictMode; no type-error escape hatch
+postcss.config.mjs    Tailwind v4 via @tailwindcss/postcss
+eslint.config.mjs     flat config
+vitest.config.ts      node env, resolves @/*
+src/app/globals.css   the token layer from §3, incl. locale-driven signals
+src/app/layout.tsx    root layout; <html lang> is the colour switch
+src/app/page.tsx      placeholder that exercises the tokens, not a feature
+src/lib/constants.ts  APP_NAME, DEFAULT_LOCALE
+tests/unit/           2 assertions: harness runs, @/ resolves, locale pinned
+.github/workflows/ci.yml   quality + database jobs
+.env.example          template only; no secrets, and no service-role key
+```
+
+Deliberately absent: Supabase clients, generated types, data access layer, auth,
+shadcn, any interactive screen. Those are Stage 1b.
+
+Nothing in `supabase/` was modified for convenience. One assertion was **added**
+at review request — a privileged direct INSERT of a duplicate review, expected
+23505 — taking the suite from 42 to 43. It closes a real gap: the function-level
+guard (`submit_review` rejecting a non-`resolved` status) is not the only defence,
+and the unique constraint on `reviews.thesis_id` was previously unasserted.

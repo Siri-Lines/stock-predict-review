@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   Design tokens — Stage 0 spec, materialised here because Tailwind v4 is
+   CSS-first: there is no tailwind.config.js, and @theme is the single
+   place a token is defined.
+
+   Rules that these tokens encode:
+   - No box-shadows anywhere. Depth comes from background steps plus
+     border colour. This is what separates a financial product from an
+     admin template.
+   - Every probability, price, date and score uses tabular numerals
+     (`.tnum`), so digits align in columns.
+   - Price movement is NEVER signalled by colour alone. Components must
+     also render a glyph (+/- or an arrow) and, where it matters, the
+     numeric delta. Colour is redundant reinforcement.
+   ===================================================================== */
+
+@theme {
+  /* ---- surfaces: flat, separated by 1px borders ---- */
+  --color-bg: #0a0a0b;
+  --color-surface: #111113;
+  --color-surface-2: #17171a;
+  --color-border: #232327;
+  --color-border-strong: #32323a;
+
+  /* ---- text: exactly three levels, used strictly ---- */
+  --color-text: #ededf0;
+  --color-text-muted: #8e8e99;
+  --color-text-faint: #5c5c66;
+
+  /* ---- accent ---- */
+  --color-accent: #7c5cff;
+  --color-accent-hover: #8f74ff;
+  --color-accent-dim: #2a2350;
+
+  /* ---- verdicts: was the thesis right? not a price move ---- */
+  --color-correct: #2fbf9b;
+  --color-incorrect: #e5533d;
+  --color-warn: #d9a441;
+
+  /* ---- raw price-move hues. Components must not use these directly. ---- */
+  --color-pos: #2fbf9b;
+  --color-neg: #e5533d;
+
+  /* ---- semantic price-move signals, remapped per locale below ---- */
+  --color-signal-up: var(--signal-up);
+  --color-signal-down: var(--signal-down);
+
+  /* ---- typography ---- */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans SC", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* ---- geometry ---- */
+  --radius-input: 4px;
+  --radius-card: 8px;
+}
+
+/* ---------------------------------------------------------------------
+   Locale-dependent price-move colours.
+
+   Default (no lang, or lang="en"): green = up, red = down.
+   lang="zh": red = up, green = down — the mainland convention.
+
+   The point of this indirection is that flipping the convention is a
+   two-line change here, not a search-and-replace across components. The
+   `<html lang>` attribute is the switch, so the app follows the interface
+   language automatically.
+   --------------------------------------------------------------------- */
+:root {
+  --signal-up: var(--color-pos);
+  --signal-down: var(--color-neg);
+}
+
+:root:lang(zh) {
+  --signal-up: var(--color-neg);
+  --signal-down: var(--color-pos);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Focus is visible and consistent; never removed. Keyboard-first. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-dim);
+    color: var(--color-text);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer utilities {
+  /* Mandatory on numeric columns. One property, most of the "this looks
+     like a financial product" effect. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}

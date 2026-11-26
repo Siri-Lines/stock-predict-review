@@ -185,12 +185,166 @@ second case — B linking to B's thesis with A's trade — would separate them.
 
 ---
 
+## 5. Demo mode: backdated timestamps and how "demo" is marked
+
+*Design only. Deliberately not implemented in Stage 1.*
+
+Stage 5 requires a read-only, clearly labelled demo dataset that visitors can
+browse without signing up (Rule D: never present mock data as real). Two
+constraints from the master prompt shape the whole design:
+
+- `theses` **must not be altered** (Rule B; §3 of the prompt: "never alter the
+  immutable tables"). So there can be no `is_demo` column on `theses`.
+- `submit_thesis()` stamps `submitted_at := now()` and folds it into the content
+  hash. So demo data **cannot be produced through the public write path** if it is
+  to look three months old.
+
+### 5.1 Backdating without weakening the write path
+
+A parallel seeding function, not a flag on the public one:
+
+```sql
+create function public.seed_thesis(..., p_submitted_at timestamptz, ...)
+returns uuid
+language plpgsql security definer set search_path = public as $$
+-- same body shape as submit_thesis, except submitted_at is a parameter
+-- and content_hash is computed from the resulting row, not from now()
+$$;
+
+revoke execute on function public.seed_thesis(...) from public, anon, authenticated;
+```
+
+Why this and not a `p_backdate boolean` on `submit_thesis`: a boolean on the
+public function is a hole. Every caller can pass `true`, so the freeze timestamp
+stops meaning anything and the immutability claim is decorative. A separate
+function with **no** execute grant to any app role is only callable by the
+database owner, i.e. from a seed migration — and `seed_thesis` is never reachable
+over the Data API.
+
+Why it must reuse `thesis_hash` rather than accept a precomputed hash: the hash
+has to cover the backdated `submitted_at`, and it has to *verify*. If demo rows
+failed `verify_thesis()`, the integrity page (Stage 6) would show the demo
+dataset as tampered — the exact opposite of the claim the page exists to make.
+
+Two more fields have to be backdated consistently, or the dataset contradicts
+itself:
+
+- `thesis_events.created_at` — otherwise a thesis "submitted in March" has a
+  timeline whose events all happened "just now", and the detail page reads as
+  broken. `created_at` defaults to `now()`, so the seed sets it explicitly.
+- `resolve_at` — `status` is derived as `pending_resolution` when
+  `resolve_at <= now()`, so resolved demo rows need a past `resolve_at` or they
+  will display as active.
+
+### 5.2 Marking demo data: a registry table, not a column
+
+Because `theses` cannot be altered, demo membership lives beside it:
+
+```sql
+create table public.demo_theses (
+  thesis_id uuid primary key references public.theses(id),
+  dataset   text not null default 'portfolio',
+  added_at  timestamptz not null default now()
+);
+```
+
+Additive, and it does not touch any provided object. Exposure is a **new** view
+rather than a rewrite of the provided one:
+
+```sql
+create view public.thesis_with_demo with (security_invoker = true) as
+select c.*, (d.thesis_id is not null) as is_demo
+from public.thesis_current c
+left join public.demo_theses d on d.thesis_id = c.id;
+```
+
+`security_invoker = true` matters: the view must not become a way around RLS.
+
+### 5.3 Anonymous sign-in, and why the policy has to be scoped carefully
+
+Demo visitors sign in anonymously (`enable_anonymous_sign_ins = true` in
+`config.jsonc`, currently `false`). They get a real JWT with
+`is_anonymous: true`, so `auth.uid()` is a real UUID — the RLS policies work
+unchanged in shape, which is the entire advantage over handing out a
+`service_role` key.
+
+But naively widening `theses_select_own` to `user_id = auth.uid() or
+is_demo_thesis(id)` would be a bug: a **registered** user would then see demo rows
+mixed into their own list, and demo data would contaminate their accuracy and
+calibration statistics. Rule D violated in the most damaging way — wrong numbers,
+not just unlabeled ones.
+
+So the demo branch is scoped to anonymous sessions only:
+
+```sql
+create policy theses_select_own on public.theses
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or (
+      coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+      and public.is_demo_thesis(id)
+    )
+  );
+```
+
+A registered user sees only their own rows. An anonymous visitor sees only demo
+rows. The two sets never mix, so no statistics are ever computed over a blend.
+
+### 5.4 Read-only is enforced in the database, not the UI
+
+"Read-only" as a UI property is a promise; as a database property it is a fact.
+Anonymous visitors would otherwise be able to create theses of their own (they
+hold `authenticated` and the write functions authorise on `auth.uid()`), which is
+harmless in isolation but means demo mode is not actually read-only.
+
+Enforcement: each write function rejects anonymous sessions outright —
+`if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then raise exception
+'demo mode is read-only' using errcode = '55000'`. One check per function, and the
+UI need not be trusted.
+
+### 5.5 The coupling this creates — and the fix it forces
+
+§4 explains that `thesis_trades_own`'s protection is *derived from*
+`theses_select_own`. Adding an `or is_demo_thesis(id)` branch to that policy makes
+the derivation worse: an anonymous visitor could satisfy the `exists` subquery for
+a demo thesis. That is why the ownership helper proposed at the end of §4 stops
+being optional once demo mode lands:
+
+```sql
+create function public.owns_thesis(p_thesis_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.theses where id = p_thesis_id and user_id = auth.uid())
+$$;
+```
+
+Policies call `owns_thesis(id)` instead of inlining an `exists` over `theses`, and
+the check stops depending on what the caller can *see*. Demo mode and this helper
+should therefore ship in the same stage — not because either is broken alone, but
+because together they are.
+
+### 5.6 Cost
+
+- Demo rows are ordinary rows owned by a demo user. Resetting the demo dataset is
+  a `delete from demo_theses` plus a bounded delete of theses — but theses are
+  immutable, so **deleting demo rows requires disabling the trigger**. The honest
+  options are a dedicated `demo` schema/table pair, or accepting that the dataset
+  is rebuilt by `db reset` and never deleted at runtime. The latter is simpler and
+  recommended: demo rows are written once by a migration and thereafter are as
+  frozen as anything else.
+- Every `theses` read in demo mode goes through the `is_demo_thesis` lookup. It is
+  a primary-key probe; irrelevant at this scale, and the reason it is a table and
+  not a JSONB sidecar.
+
+---
+
 ## Open questions for review
 
-- **Colour convention for gain/loss.** Chinese market convention is red = up,
-  green = down; the Western financial-product look implied by the design
-  direction is the inverse. The trade journal needs a decision, and it should be
-  a token (`--color-gain`, `--color-loss`) so it can be flipped in one place.
-- **Whether `thesis_trades` should have an ownership helper now.** The coupling in
-  note 4 is harmless today and cheap to fix. It is a judgement call whether to
-  fix it before it can bite.
+- **Colour convention — decided.** Red = up for `zh`, green = up otherwise;
+  switched by `<html lang>` through `--signal-up` / `--signal-down`, and never the
+  sole signal: every gain/loss carries a glyph (`▲`/`▼`, `+`/`-`) and the numeric
+  delta. Tokens live in `src/app/globals.css`.
+- **`owns_thesis` timing — decided in principle.** It is not required until demo
+  mode, and demo mode and the helper ship together (§5.5). Until then the
+  inline `exists` in `thesis_trades_own` is correct, and test 27 covers it.
+

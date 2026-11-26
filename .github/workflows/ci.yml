@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Application-level checks. Deliberately knows nothing about the database, so
+  # a broken UI cannot hide a broken immutability guarantee — and vice versa.
+  quality:
+    name: lint / typecheck / unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit
+
+  # The frozen-record guarantees are the product's core claim. This job is what
+  # stops a well-meaning refactor (e.g. adding FORCE ROW LEVEL SECURITY) from
+  # silently breaking it.
+  database:
+    name: pgTAP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+
+      - name: Start local stack
+        run: supabase start
+
+      - name: Apply migrations from scratch
+        run: supabase db reset
+
+      - name: Run pgTAP suite
+        run: supabase test db
+
+      # The suite wraps every file in a transaction and rolls back, so this also
+      # proves the migrations are re-appliable rather than one-shot.
+      - name: Print stack status
+        if: always()
+        run: supabase status || true
