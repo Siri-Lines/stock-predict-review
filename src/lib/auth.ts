@@ -1,4 +1,5 @@
 import type { User } from '@supabase/supabase-js';
+import { redirect } from 'next/navigation';
 
 import { createServerSupabase } from '@/lib/db/server';
 
@@ -14,4 +15,17 @@ export async function getCurrentUser(): Promise<User | null> {
   const { data, error } = await db.auth.getUser();
   if (error) return null;
   return data.user;
+}
+
+/**
+ * For routes that cannot render without a user.
+ *
+ * Redirecting rather than throwing: an unauthenticated visitor is an expected
+ * state, not an error, and it should land on the sign-in form with the browser
+ * history intact.
+ */
+export async function requireUser(): Promise<User> {
+  const user = await getCurrentUser();
+  if (!user) redirect('/login');
+  return user;
 }

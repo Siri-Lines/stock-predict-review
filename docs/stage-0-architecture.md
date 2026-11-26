@@ -402,3 +402,56 @@ at review request — a privileged direct INSERT of a duplicate review, expected
 23505 — taking the suite from 42 to 43. It closes a real gap: the function-level
 guard (`submit_review` rejecting a non-`resolved` status) is not the only defence,
 and the unique constraint on `reviews.thesis_id` was previously unasserted.
+
+---
+
+## 8. Stage 2 — what was built
+
+The first product surface: create a thesis, confirm the freeze, read it back.
+
+```
+src/app/page.tsx                    redirects a signed-in visitor to /theses
+src/app/login/                      email + password, one action, two intents
+src/app/theses/layout.tsx           session guard for everything beneath it
+src/app/theses/page.tsx             the journal index + empty state
+src/app/theses/loading.tsx          skeleton, so the layout does not jump
+src/app/theses/error.tsx            boundary; renders no upstream message
+src/app/theses/new/page.tsx         passes the server's "tomorrow" to the form
+src/app/theses/[id]/page.tsx        the frozen record + timeline + append form
+src/app/theses/[id]/not-found.tsx   one page for missing, malformed, not-yours
+src/components/domain/thesis-form   two steps: fill, then confirm every field
+src/components/domain/append-update-form
+src/components/domain/event-timeline
+src/components/domain/thesis-card    list row
+src/components/domain/status-badge   word + colour, never colour alone
+src/components/domain/error-panel    mapped copy, not PostgREST's advice
+src/components/domain/hydration-signal
+src/lib/db/queries.ts                read side of the data access layer
+src/lib/actions/theses.ts            server actions; the only caller of writes
+src/lib/domain/form-rules.ts         the "not before tomorrow" product rule
+src/lib/format.ts                    dates and probabilities, no locale surprise
+src/lib/i18n/strings.ts              every user-visible string, one file
+tests/unit/write-boundary.test.ts     static proof of the layering claim
+tests/e2e/smoke.spec.ts              register → create → freeze → reload
+playwright.config.ts                 one worker, production build in CI
+```
+
+Two things that only surfaced by building it, both now load-bearing:
+
+1. **The hydration window is a data-loss window.** Server-rendered markup looks
+   interactive before React attaches. A click in that window runs the browser's
+   default form submission — a GET that discards everything typed. The e2e test
+   hit this on its first run. The fix is `HydrationSignal`, an attribute raised on
+   `<html>` once React has taken over; the test waits for it instead of sleeping.
+   The same attribute is where a future stylesheet would suppress first-paint
+   transitions.
+
+2. **The detail page legitimately shows the same number twice.** On a fresh
+   thesis the current probability and the initial one are equal, so `60%` appears
+   twice. The e2e assertion was written as "visible" and failed on strict mode;
+   it now asserts a count of two, which is a stronger statement about a frozen
+   snapshot than the original.
+
+Deliberately not in Stage 2: resolve, cancel, review, and the five-dimension
+regret form (Stages 3–4); any editing affordance, because the ledger has none;
+animation of any kind; demo mode (Stage 5).

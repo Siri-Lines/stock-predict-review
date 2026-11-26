@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { createServerSupabase } from '@/lib/db/server';
+import { AUTH } from '@/lib/i18n/strings';
 
 export interface AuthState {
   error?: string;
@@ -11,8 +12,8 @@ export interface AuthState {
 
 const formSchema = z.object({
   intent: z.enum(['signin', 'signup']),
-  email: z.email('enter a valid email address'),
-  password: z.string().min(6, 'password must be at least 6 characters'),
+  email: z.email(AUTH.invalidEmail),
+  password: z.string().min(6, AUTH.passwordTooShort),
 });
 
 /**
@@ -36,7 +37,7 @@ export async function authenticate(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? 'invalid credentials' };
+    return { error: parsed.error.issues[0]?.message ?? AUTH.invalidCredentials };
   }
 
   const { intent, email, password } = parsed.data;
@@ -47,13 +48,13 @@ export async function authenticate(
     if (error) return { error: error.message };
   } else {
     const { error } = await db.auth.signInWithPassword({ email, password });
-    if (error) return { error: 'Email or password is incorrect.' };
+    if (error) return { error: AUTH.invalidCredentials };
   }
 
   // Local development has email confirmation disabled, so sign-up returns a
   // session and the user is immediately signed in. With confirmations on, this
-  // is where a "check your email" notice would belong.
-  redirect('/');
+  // is where a "check your email" notice would belong — see design-notes §6.
+  redirect('/theses');
 }
 
 export async function signOut(): Promise<void> {

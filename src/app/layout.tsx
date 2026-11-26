@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
+import { HydrationSignal } from '@/components/domain/hydration-signal';
 import { APP_DESCRIPTION, APP_NAME, DEFAULT_LOCALE } from '@/lib/constants';
 
 import './globals.css';
@@ -13,7 +14,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang={DEFAULT_LOCALE}>
-      <body>{children}</body>
+      <body>
+        <HydrationSignal />
+        {children}
+      </body>
     </html>
   );
 }

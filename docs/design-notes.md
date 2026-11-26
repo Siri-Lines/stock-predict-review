@@ -466,6 +466,76 @@ failure mode where a convenient `or is_demo_thesis(id)` is added without the
 
 ---
 
+## 6. Two risks that arrive with the first real user
+
+Neither of these is a bug today. Both become bugs the moment the app is deployed
+to a real Supabase project, and both are cheap to write down now and expensive to
+discover later.
+
+### 6.1 Email confirmation quota
+
+Local development runs with `enable_confirmations = false`, so `signUp()` returns
+a session immediately and `authenticate()` redirects to `/theses`. In production
+Supabase wants confirmations on, and that changes three things at once:
+
+1. **The redirect becomes a loop.** With confirmations on, `signUp()` returns
+   `{ user, session: null }` and no error. The current action only checks
+   `error`, so it would `redirect('/theses')`, the layout's `requireUser()` would
+   find no session, and the visitor would be bounced back to `/login` with no
+   explanation. The fix is one branch — `if (data.session === null)` render a
+   "check your inbox" state — but it has to be made **before** confirmations are
+   switched on, not after the first confused user.
+
+2. **Every sign-up now depends on an email being delivered.** The built-in SMTP
+   is for testing and is rate limited per hour. When the quota is exhausted GoTrue
+   answers with a rate-limit error, and the account is not created. This is the
+   risk: a portfolio demo that gets a burst of traffic from a link being shared
+   will stop accepting new users, silently, at exactly the wrong moment.
+
+3. **One Supabase message currently reaches the user verbatim.** In
+   `src/app/login/actions.ts`, a failed `signUp` returns `error.message`. That is
+   deliberate — "User already registered" is actionable in a way a generic mapped
+   code is not — but it is the only place in the app where an upstream message is
+   rendered, and it is the place where a rate-limit error would appear as a raw
+   string. When custom SMTP is configured, this becomes mapped copy like
+   everything else.
+
+**Mitigation, in order:** configure custom SMTP (Resend/Postmark/SES all work)
+and verify the sending domain → make the `session === null` branch → replace the
+verbatim `signUp` message with a mapped code plus a specific
+`rate_limited` case. Do not turn confirmations on before the first of these.
+
+### 6.2 CAPTCHA on the anonymous entry point
+
+Stage 5 introduces demo mode on anonymous sign-in (§5). Anonymous sign-in is a
+public endpoint that creates a row in `auth.users` and needs no credential, so
+without a challenge a single script can mint accounts without limit. §5.9.3
+explains why that is worse here than elsewhere: rows in the frozen tables cannot
+be deleted, not even by their owner, so bulk-created junk is permanent.
+
+Two independent controls, both required:
+
+1. **A challenge in the same change as the entry point.** GoTrue verifies an
+   hCaptcha or Cloudflare Turnstile token server-side when `[auth.captcha]` is
+   configured, which is why the token is passed to `signInAnonymously()` rather
+   than checked in the component — a check in the component is a suggestion, a
+   check in GoTrue is a gate. Shipping demo mode first and adding the challenge
+   later means shipping an open account factory, so these land together.
+
+2. **An explicit "try the demo" action, never an implicit one.** The tempting
+   shortcut is to have the middleware sign a visitor in anonymously when no
+   session exists. Every request would then be able to mint a user — crawlers,
+   link previewers, uptime checks — and the table grows from traffic the owner
+   never sees. A button that the visitor presses is also a natural place to hang
+   the CAPTCHA and to explain that demo data is read-only.
+
+Rate limits belong with these (`rate_limit_email_sent`, `sign_in_sign_ups`), and
+the values should be chosen deliberately rather than inherited — the default
+`sign_in_sign_ups` of 30 per 5 minutes per IP is generous against a bot and tight
+against a shared office NAT, which is the wrong shape for both.
+
+---
+
 ## Open questions for review
 
 - **Colour convention — decided.** Red = up for `zh`, green = up otherwise;

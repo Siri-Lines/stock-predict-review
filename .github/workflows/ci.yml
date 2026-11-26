@@ -85,3 +85,64 @@ jobs:
       - name: Print stack status
         if: always()
         run: npx supabase status || true
+
+  # The user-facing claim — create, freeze, reload, still there — exercised in a
+  # real browser against the real database. It needs both Postgres and a Next
+  # server, so it cannot ride along with either job above; and it runs the
+  # production build, because that is what ships.
+  e2e:
+    name: playwright / smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci
+
+      - name: Start local stack
+        run: npx supabase start
+
+      # The app talks to a database that has been migrated from scratch, so the
+      # browser test cannot pass on state left over from an earlier run.
+      - name: Apply migrations from scratch
+        run: npx supabase db reset
+
+      # `supabase status -o env` also prints non-assignment lines, so only the
+      # assignments are sourced. Values stay out of the log.
+      - name: Write app env from the local stack
+        run: |
+          npx supabase status -o env | grep -E '^[A-Z0-9_]+=' > "$RUNNER_TEMP/sb.env"
+          set -a
+          . "$RUNNER_TEMP/sb.env"
+          set +a
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+          } > .env.local
+          sed 's/=.*/=<set>/' .env.local
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Smoke test
+        run: npm run test:e2e
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+      - name: Print stack status
+        if: always()
+        run: npx supabase status || true
