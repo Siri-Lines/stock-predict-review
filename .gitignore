@@ -1,0 +1,46 @@
+# ---- secrets: never commit ----
+.env*
+!.env.example
+
+# ---- Supabase local state ----
+# .temp holds the CLI cache and start-secrets (JWT signing keys, API keys).
+# Committing it would publish the local stack's credentials.
+supabase/.temp/
+supabase/.branches/
+
+# ---- dependencies ----
+node_modules/
+.pnp
+.pnp.*
+
+# ---- build output ----
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- tests ----
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.playwright/
+
+# ---- logs ----
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- editors / OS ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# ---- tooling metadata ----
+.workbuddy/

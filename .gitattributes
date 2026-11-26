@@ -1,0 +1,9 @@
+# Normalise line endings so CI (Linux) and Windows checkouts agree.
+# Without this, SQL files committed from Windows land with CRLF and the
+# pgTAP files still pass — but diffs become unreadable across platforms.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
