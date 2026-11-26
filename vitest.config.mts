@@ -2,6 +2,10 @@ import path from 'node:path';
 
 import { defineConfig } from 'vitest/config';
 
+/**
+ * Unit tests only: pure functions, no network, no database. This is what runs on
+ * every push in the `quality` job, so it must stay fast.
+ */
 export default defineConfig({
   resolve: {
     // Mirrors the `@/*` path alias in tsconfig.json. Kept separate rather than
@@ -11,10 +15,9 @@ export default defineConfig({
     },
   },
   test: {
+    name: 'unit',
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],
-    // Stage 1a has no domain logic to test yet. This keeps `vitest run` green
-    // instead of failing with "no test files found" while the suite is empty.
     passWithNoTests: true,
   },
 });

@@ -10,8 +10,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Application-level checks. Deliberately knows nothing about the database, so
-  # a broken UI cannot hide a broken immutability guarantee — and vice versa.
+  # Everything that needs no database. Fast, and deliberately unaware of
+  # Postgres: a broken UI must not be able to hide a broken immutability
+  # guarantee, and vice versa.
   quality:
     name: lint / typecheck / unit
     runs-on: ubuntu-latest
@@ -35,30 +36,52 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-  # The frozen-record guarantees are the product's core claim. This job is what
-  # stops a well-meaning refactor (e.g. adding FORCE ROW LEVEL SECURITY) from
-  # silently breaking it.
+  # Everything that needs a real Postgres. The frozen-record guarantees are the
+  # product's core claim, so this job is the one that stops a well-meaning
+  # refactor from silently breaking them.
+  #
+  # The Supabase CLI is a pinned devDependency, so `npx supabase` resolves to the
+  # exact version recorded in package-lock.json — no separately-managed CLI whose
+  # behaviour could drift from what was tested locally.
   database:
-    name: pgTAP
+    name: pgTAP / types / integration
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: supabase/setup-cli@v1
+      - uses: actions/setup-node@v4
         with:
-          version: 3.4.0
+          node-version: '22'
+          cache: npm
+
+      - name: Install (lockfile-exact)
+        run: npm ci
 
       - name: Start local stack
-        run: supabase start
+        run: npx supabase start
 
       - name: Apply migrations from scratch
-        run: supabase db reset
+        run: npx supabase db reset
 
       - name: Run pgTAP suite
-        run: supabase test db
+        run: npx supabase test db
 
-      # The suite wraps every file in a transaction and rolls back, so this also
-      # proves the migrations are re-appliable rather than one-shot.
+      # The generated types are committed so the app typechecks without a
+      # database. If the schema and the committed types ever disagree, the build
+      # would still pass while the types lied — so regenerate and fail on drift.
+      - name: Regenerate database types
+        run: npm run db:types
+
+      - name: Fail if generated types are out of date
+        run: |
+          if ! git diff --exit-code -- src/lib/db/types.ts; then
+            echo "::error::src/lib/db/types.ts is stale. Run 'npm run db:types' and commit the result."
+            exit 1
+          fi
+
+      - name: Integration tests (real database, no mocks)
+        run: npm run test:int
+
       - name: Print stack status
         if: always()
-        run: supabase status || true
+        run: npx supabase status || true

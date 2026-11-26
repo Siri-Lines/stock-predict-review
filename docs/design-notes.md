@@ -336,6 +336,134 @@ because together they are.
   a primary-key probe; irrelevant at this scale, and the reason it is a table and
   not a JSONB sidecar.
 
+### 5.7 The read-path functions must open up too: `verify_thesis`, `demo_attempt_tamper`
+
+Both functions are `SECURITY DEFINER` and both filter on
+`where id = p_thesis_id and user_id = auth.uid()`. For an anonymous visitor
+looking at a demo thesis that predicate is false — the demo rows belong to the
+demo user — so both return `P0002`. That breaks precisely the two screens demo
+mode exists to show: the integrity page (stored hash equals recomputed hash) and
+the "try to modify" button.
+
+The fix is one shared predicate, not two bespoke filters:
+
+```sql
+create function public.can_read_thesis(p_thesis_id uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.theses t
+    where t.id = p_thesis_id
+      and (
+        t.user_id = auth.uid()
+        or (
+          coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+          and exists (select 1 from public.demo_theses d where d.thesis_id = t.id)
+        )
+      )
+  )
+$$;
+```
+
+Each function then replaces its own `and user_id = auth.uid()` with
+`where id = p_thesis_id and public.can_read_thesis(p_thesis_id)`.
+
+**Why this does not weaken the freeze.** The hash covers the frozen row's content.
+It says nothing about who is allowed to read that row, so widening read access
+cannot change a hash or make a tampered row verify. `demo_attempt_tamper` still
+performs a real `UPDATE`, which still hits `theses_immutable` and still raises
+23000; the exception handler only turns that into a string. Read access to the
+function is not write access to the table — and the integrity claim is *more*
+convincing when a non-owner can press the button and be refused.
+
+**One real caveat.** `can_read_thesis` is `SECURITY DEFINER`, so it bypasses RLS.
+That is unavoidable: it must see rows the caller cannot. It therefore *is* the
+security boundary for those two functions, and must stay a pure boolean predicate
+with no write path and no side effects. It also becomes a small oracle — a caller
+can test whether a given id is a readable demo thesis. That leaks nothing new:
+demo theses are public by construction, and for a non-demo thesis it returns
+false regardless of whether the row exists, which is exactly what RLS already
+tells the caller.
+
+EXECUTE stays revoked from `anon` and granted only to `authenticated`. Demo
+visibility is a property of the *session*, not of the role.
+
+### 5.8 `thesis_events` and `reviews` need the same demo branch
+
+Widening `theses` alone produces the worst possible outcome: a demo thesis is
+visible, but its timeline and its review are not. The detail page renders an
+empty history next to a populated thesis, which reads as a product bug rather
+than as a permission boundary. A half-declared demo branch is worse than no demo
+mode.
+
+So both select policies get the identical shape:
+
+```sql
+create policy events_select_own on public.thesis_events
+  for select to authenticated
+  using (user_id = auth.uid() or (public.is_anon() and public.is_demo_thesis(thesis_id)));
+
+create policy reviews_select_own on public.reviews
+  for select to authenticated
+  using (user_id = auth.uid() or (public.is_anon() and public.is_demo_thesis(thesis_id)));
+```
+
+`is_anon()` exists only so the JWT expression appears once instead of in five
+policies; it is `stable` and reads the same claim as §5.3. `is_demo_thesis(uuid)`
+is the primary-key probe already implied by the registry table.
+
+The reviews policy previously keyed on `user_id` and still does — demo reviews are
+owned by the demo user, so the shape carries over unchanged.
+
+### 5.9 Risks that anonymous sign-in introduces
+
+Anonymous sign-in is not a read-only feature: every anonymous visitor causes a
+write to `auth.users` and receives a JWT. That has three consequences, in
+increasing order of severity.
+
+1. **Bot signups.** A script can mint sessions indefinitely. This must be gated by
+   a CAPTCHA (`auth.captcha`, currently present but disabled in
+   `config.jsonc`) — and enabled *in the same change* as anonymous sign-in, not
+   afterwards. Shipping the feature first and the gate later is how these things
+   end up ungated in production.
+2. **Rate limits need a deliberate number, not the default.**
+   `auth.rate_limit.anonymous_users` defaults to 30/hour/IP. On a shared NAT that
+   may be too tight; against a single abuser it is generous. The value should be
+   chosen against the expected demo traffic and written down, along with
+   `sign_in_sign_ups` (30/5min/IP), rather than inherited.
+3. **Anonymous writing collides with append-only, and this is the sharp one.**
+   If anonymous sessions are allowed to create theses (§5.4 says they must not),
+   then an abuser with unlimited signups can write rows into an immutable table.
+   Those rows **cannot be deleted** — the trigger blocks `DELETE` for everyone,
+   including the owner — so the only remedy is a maintenance operation that
+   disables the trigger, which is exactly the operation the design exists to
+   prevent. Read-only enforcement for anonymous sessions is therefore not a
+   nicety; it is what keeps the immutability guarantee from becoming a
+   self-inflicted denial of service.
+
+Secondary: `auth.users` accumulates anonymous rows with no natural expiry. That
+needs a scheduled purge or an explicit decision to let it grow, and any analytics
+over `auth.users` must exclude them — otherwise the account count becomes a
+vanity metric inflated by bots.
+
+### 5.10 Tests that must exist before demo mode ships
+
+Written now, while the rules are fresh, so demo mode is not declared done before
+its boundaries are asserted:
+
+| # | Assertion | Why it matters |
+|---|---|---|
+| 1 | anonymous session sees none of a registered user's theses | the original isolation guarantee, now with a second principal |
+| 2 | a registered user sees **no** demo rows | statistics purity — demo data must never enter anyone's accuracy or Brier score |
+| 3 | anonymous calling any of the five write functions fails with 55000 | read-only is enforced in the database, not the UI (§5.4, §5.9.3) |
+| 4 | anonymous can read a demo thesis's events and review | otherwise the detail page contradicts itself (§5.8) |
+| 5 | `verify_thesis` on a demo thesis returns `is_valid = true` for an anonymous session | the integrity page must work in demo mode |
+| 6 | `demo_attempt_tamper` on a demo thesis returns `REJECTED` for an anonymous session | the proof page's entire point (§5.7) |
+| 7 | a registered user calling `verify_thesis` on a demo thesis gets `not_found` | proves §5.7 widened only anonymous sessions, not everyone |
+
+Assertions 2 and 7 are the ones that will catch an over-broad policy — the
+failure mode where a convenient `or is_demo_thesis(id)` is added without the
+`is_anon()` guard, and every user's statistics silently start including fixtures.
+
 ---
 
 ## Open questions for review
