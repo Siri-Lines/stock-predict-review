@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { DIRECTIONS, LIMITS, MARKETS } from './limits';
+import { DIRECTIONS, LIMITS, MARKETS, TRADE_SIDES } from './limits';
 
 /**
  * Zod schemas for every write path.
@@ -110,3 +110,25 @@ export const submitReviewSchema = z.object({
   redoPlan: z.string().nullish(),
 });
 export type SubmitReviewInput = z.input<typeof submitReviewSchema>;
+
+/**
+ * Trades are the one table the app writes to directly (they are editable and
+ * carry no immutability claim), so this schema is the only thing standing
+ * between a form and a CHECK constraint. It mirrors `trades` exactly: quantity
+ * is strictly positive, price and fees are non-negative, and nothing about
+ * length is capped because the columns are not.
+ */
+export const tradeSchema = z.object({
+  assetSymbol: notBlank('asset_symbol'),
+  side: z.enum(TRADE_SIDES),
+  quantity: z.number().gt(LIMITS.quantity.exclusiveMin, 'quantity must be > 0'),
+  price: z.number().min(LIMITS.price.min),
+  fees: z.number().min(0),
+  currency: notBlank('currency'),
+  tradedAt: z.coerce.date(),
+  broker: z.string().nullish(),
+  notes: z.string().nullish(),
+  /** Optional: a trade may be recorded before or without a thesis. */
+  thesisId: thesisIdSchema.nullish(),
+});
+export type TradeInput = z.input<typeof tradeSchema>;

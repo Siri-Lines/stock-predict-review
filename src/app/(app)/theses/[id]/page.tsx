@@ -3,18 +3,29 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { AppendUpdateForm } from '@/components/domain/append-update-form';
+import { CancelForm } from '@/components/domain/cancel-form';
 import { ErrorPanel } from '@/components/domain/error-panel';
 import { EventTimeline } from '@/components/domain/event-timeline';
+import { ResolveForm } from '@/components/domain/resolve-form';
+import { ReviewForm } from '@/components/domain/review-form';
+import { ReviewSummary } from '@/components/domain/review-summary';
 import { StatusBadge } from '@/components/domain/status-badge';
-import { getThesis, listEvents, type ThesisDetail } from '@/lib/db/queries';
+import {
+  getReview,
+  getThesis,
+  listEvents,
+  listThesisTrades,
+  type ThesisDetail,
+} from '@/lib/db/queries';
 import { createServerSupabase } from '@/lib/db/server';
 import { thesisIdSchema } from '@/lib/domain/schemas';
 import { formatDate, formatDateTime, formatPrice, formatProbability } from '@/lib/format';
-import { DIRECTION_LABELS, errorMessage, MARKET_LABELS, UI } from '@/lib/i18n/strings';
+import { DIRECTION_LABELS, errorMessage, MARKET_LABELS, SIDE_LABELS, UI } from '@/lib/i18n/strings';
 
 /**
- * One frozen record, read-only, plus the two things that can still happen to it:
- * another event, or nothing.
+ * One frozen record: what was claimed, what happened since, and the two things
+ * that can still be done to it — append, or settle/cancel. Everything else is
+ * closed.
  *
  * A missing row and a row owned by somebody else both become `notFound()`. The
  * page must not tell a visitor which of the two it was — RLS already refuses to
@@ -78,7 +89,12 @@ export default async function ThesisDetailPage({
   if (!thesisIdSchema.safeParse(id).success) notFound();
 
   const db = await createServerSupabase();
-  const [thesis, events] = await Promise.all([getThesis(db, id), listEvents(db, id)]);
+  const [thesis, events, review, trades] = await Promise.all([
+    getThesis(db, id),
+    listEvents(db, id),
+    getReview(db, id),
+    listThesisTrades(db, id),
+  ]);
 
   if (!thesis.ok) {
     if (thesis.error.code === 'not_found') notFound();
@@ -86,7 +102,8 @@ export default async function ThesisDetailPage({
   }
 
   const t = thesis.data;
-  const canAppend = t.status === 'active' || t.status === 'pending_resolution';
+  const open = t.status === 'active' || t.status === 'pending_resolution';
+  const reviewRecord = review.ok ? review.data : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -157,6 +174,50 @@ export default async function ThesisDetailPage({
         <Narrative title="看跌理由" body={t.bearCase} />
       </section>
 
+      {open ? (
+        <>
+          <AppendUpdateForm thesisId={t.id} />
+
+          <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
+            <h2 className="text-sm font-medium text-text">{UI.outcome.sectionTitle}</h2>
+            <p className="mt-1 text-sm text-text-muted">{UI.outcome.sectionBody}</p>
+
+            <div className="mt-5 grid gap-6 lg:grid-cols-2">
+              <div className="flex flex-col gap-3">
+                <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-text-faint">
+                  {UI.outcome.resolveTitle}
+                </h3>
+                <ResolveForm thesisId={t.id} />
+              </div>
+
+              <div className="flex flex-col gap-3 lg:border-l lg:border-border lg:pl-6">
+                <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-text-faint">
+                  {UI.outcome.cancelTitle}
+                </h3>
+                <CancelForm thesisId={t.id} />
+              </div>
+            </div>
+          </section>
+        </>
+      ) : (
+        <p className="rounded-[var(--radius-card)] border border-border bg-surface px-5 py-4 text-sm text-text-muted">
+          {UI.detail.lockedNotice}
+        </p>
+      )}
+
+      {reviewRecord ? (
+        <ReviewSummary review={reviewRecord} />
+      ) : t.status === 'resolved' ? (
+        <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
+          <h2 className="text-sm font-medium text-text">{UI.review.title}</h2>
+          <p className="mt-1 max-w-prose text-sm text-text-muted">{UI.review.body}</p>
+          <p className="mt-1 text-xs text-warn">{UI.review.onlyOnce}</p>
+          <div className="mt-5">
+            <ReviewForm thesisId={t.id} />
+          </div>
+        </section>
+      ) : null}
+
       {events.ok ? (
         <EventTimeline events={events.data} />
       ) : (
@@ -168,13 +229,42 @@ export default async function ThesisDetailPage({
         </p>
       )}
 
-      {canAppend ? (
-        <AppendUpdateForm thesisId={t.id} />
-      ) : (
-        <p className="rounded-[var(--radius-card)] border border-border bg-surface px-5 py-4 text-sm text-text-muted">
-          {UI.detail.lockedNotice}
-        </p>
-      )}
+      <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-medium text-text">{UI.trades.linkedThesis}</h2>
+          <Link href="/trades/new" className="text-xs text-text-muted hover:text-text">
+            {UI.trades.new}
+          </Link>
+        </div>
+
+        {!trades.ok ? (
+          <p role="alert" className="mt-2 text-sm text-incorrect">
+            {errorMessage(trades.error.code)}
+          </p>
+        ) : trades.data.length === 0 ? (
+          <p className="mt-2 text-sm text-text-muted">{UI.trades.noLinkedThesis}</p>
+        ) : (
+          <ul className="mt-3 flex flex-col">
+            {trades.data.map((trade, index) => (
+              <li
+                key={trade.id}
+                className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm ${
+                  index === 0 ? '' : 'border-t border-border'
+                }`}
+              >
+                <span className="flex flex-wrap items-baseline gap-2">
+                  <span className="text-text">{SIDE_LABELS[trade.side] ?? trade.side}</span>
+                  <span className="tnum text-text">{trade.quantity}</span>
+                  <span className="text-text-muted">@</span>
+                  <span className="tnum text-text">{trade.price}</span>
+                  <span className="text-xs text-text-faint">{trade.currency}</span>
+                </span>
+                <span className="tnum text-xs text-text-faint">{formatDateTime(trade.tradedAt)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <p className="text-xs text-text-faint">{UI.detail.frozenNotice}</p>
     </div>

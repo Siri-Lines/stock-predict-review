@@ -455,3 +455,72 @@ Two things that only surfaced by building it, both now load-bearing:
 Deliberately not in Stage 2: resolve, cancel, review, and the five-dimension
 regret form (Stages 3–4); any editing affordance, because the ledger has none;
 animation of any kind; demo mode (Stage 5).
+
+## 9. Stage 3 — what was built
+
+The record stops being write-only: it can be settled, cancelled, reviewed, and
+read back filtered.
+
+```
+src/app/(app)/layout.tsx            route group: one session guard, URLs unchanged
+src/app/(app)/theses/page.tsx       index + status filter + overdue banner
+src/app/(app)/theses/[id]/page.tsx  the record, four concurrent reads, then actions
+src/app/(app)/trades/page.tsx       fills, with their thesis link or "未关联"
+src/app/(app)/trades/new/page.tsx   record a fill; open theses sorted first
+src/components/domain/confirm-panel   shared by all four irreversible actions
+src/components/domain/resolve-form    two steps, "命题为真 / 命题为假"
+src/components/domain/cancel-form     two steps, reason required
+src/components/domain/review-form     five dimensions, default 不适用
+src/components/domain/review-summary  read-only; there is no edit affordance
+src/components/domain/status-filter   a filter is a URL, so it is a link
+src/components/domain/submit-button   disabled until hydration
+src/components/domain/trade-form
+src/lib/db/trades.ts                  the one write that is not a function call
+src/lib/actions/trades.ts
+tests/integration/trades.test.ts      RLS, the compensation, and null ≠ 0
+tests/e2e/trades.spec.ts              linked and unlinked fills
+```
+
+Four things that only surfaced by building it:
+
+1. **"Not applicable" and zero are different values, and the default decides
+   which one gets recorded.** `reviews.*_regret` is nullable precisely so that
+   "I have no view on position sizing here" is not stored as "position sizing was
+   perfect". The slider therefore starts at "不适用" and a not-applicable
+   dimension is submitted as an *absent field*, not as `0`; the read layer
+   flattens the columns to `null` and the summary renders "不适用". Had the
+   default been 0, every skipped row would have contributed a fabricated perfect
+   score to every average the product will ever compute, and nothing would have
+   looked wrong. `tests/integration/trades.test.ts` pins the distinction by
+   storing a real `0` next to three `null`s in one review.
+
+2. **Adjacent forms make labels ambiguous, and that is a page-level property.**
+   The detail page renders the append form and the cancel form side by side, and
+   their labels are "原因（选填）" and "取消原因（选填）". The e2e suite caught the
+   collision because a label lookup matches by substring, so the field was
+   ambiguous to a screen reader too — the test was reporting a real defect, not
+   being fussy. The fix is `exact: true` in the test and a distinct label in the
+   UI; the lesson is that unique labels are a property of the *page*, and a
+   component cannot guarantee its own.
+
+3. **A filter has to be evaluated where the status is.** `status` is derived, not
+   stored, so filtering in the browser over an already-fetched list would be a
+   second implementation of the precedence rule and could disagree with the
+   badges. `listTheses(db, { status })` filters on `thesis_current.status`, and
+   the control is an `<a>` — the filter is in the URL, so it is bookmarkable and
+   works before hydration.
+
+4. **The first non-function write path needs compensation, because it is two
+   statements.** `createTrade` inserts the fill, then inserts the link. They are
+   separate requests and cannot be one transaction over PostgREST, so a failed
+   link leaves a trade that the reader did not ask for in that shape. The
+   function deletes it on failure. This is only possible because `trades` is
+   deletable — the same failure on a frozen table would have to be prevented
+   rather than undone, which is exactly why theses do not work this way.
+
+`(app)` is a route group rather than a path segment: the URLs stay `/theses` and
+`/trades`, the guard is written once, and `/login` sits outside the group so the
+redirect loop is structurally impossible rather than merely avoided.
+
+Deliberately not in Stage 3: accuracy and calibration statistics, exports,
+demo mode (Stage 5), and any animation.

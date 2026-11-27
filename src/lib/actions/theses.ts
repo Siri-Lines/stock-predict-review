@@ -5,9 +5,15 @@ import { redirect } from 'next/navigation';
 
 import type { DomainErrorCode } from '@/lib/db/errors';
 import { createServerSupabase } from '@/lib/db/server';
-import { appendUpdate, submitThesis } from '@/lib/db/theses';
+import {
+  appendUpdate,
+  cancelThesis,
+  resolveThesis,
+  submitReview,
+  submitThesis,
+} from '@/lib/db/theses';
 import { earliestResolveDate, parseDateInput } from '@/lib/domain/form-rules';
-import { DIRECTIONS, MARKETS } from '@/lib/domain/limits';
+import { DIRECTIONS, MARKETS, REGRET_FIELDS } from '@/lib/domain/limits';
 import { errorMessage, FIELD_LABELS, VALIDATION } from '@/lib/i18n/strings';
 
 /**
@@ -164,5 +170,110 @@ export async function appendThesisUpdate(
   }
 
   revalidatePath(`/theses/${thesisId}`);
+  return { ok: true };
+}
+
+/**
+ * Settle a thesis.
+ *
+ * The outcome arrives as the strings `true` / `false` because that is what a
+ * radio group submits; anything else is refused here rather than sent to the
+ * database as `false`, which is what a careless `Boolean(formData.get(...))`
+ * would do to the string `"false"`.
+ */
+export async function resolveThesisAction(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const thesisId = text(formData, 'thesisId');
+  const rawOutcome = text(formData, 'outcome');
+
+  if (rawOutcome !== 'true' && rawOutcome !== 'false') {
+    return {
+      errorCode: 'invalid_input',
+      error: errorMessage('invalid_input'),
+      fieldErrors: { outcome: VALIDATION.outcomeRequired },
+    };
+  }
+
+  const db = await createServerSupabase();
+  const result = await resolveThesis(db, {
+    thesisId,
+    outcome: rawOutcome === 'true',
+    resolutionPrice: optionalNumber(formData, 'resolutionPrice'),
+    note: optionalText(formData, 'note'),
+  });
+
+  if (!result.ok) {
+    return { errorCode: result.error.code, error: errorMessage(result.error.code) };
+  }
+
+  revalidatePath(`/theses/${thesisId}`);
+  revalidatePath('/theses');
+  return { ok: true };
+}
+
+export async function cancelThesisAction(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const thesisId = text(formData, 'thesisId');
+  const db = await createServerSupabase();
+
+  const result = await cancelThesis(db, {
+    thesisId,
+    reason: optionalText(formData, 'reason'),
+  });
+
+  if (!result.ok) {
+    return { errorCode: result.error.code, error: errorMessage(result.error.code) };
+  }
+
+  revalidatePath(`/theses/${thesisId}`);
+  revalidatePath('/theses');
+  return { ok: true };
+}
+
+/**
+ * Create the review — once.
+ *
+ * A dimension marked "not applicable" is omitted, not sent as 0: the column is
+ * nullable precisely so the two can be told apart, and zero is a claim ("no
+ * regret at all") that the reviewer did not necessarily make.
+ *
+ * The database refuses a second review (unique on `reviews.thesis_id`, 23505)
+ * and refuses one before the thesis is resolved (55000); both arrive here as
+ * domain codes, so the form never has to guess which rule it hit.
+ */
+export async function submitReviewAction(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const thesisId = text(formData, 'thesisId');
+
+  const scores: Record<string, number | null> = {};
+  for (const field of REGRET_FIELDS) {
+    scores[field] = text(formData, `${field}Na`) === 'on' ? null : optionalNumber(formData, field);
+  }
+
+  const db = await createServerSupabase();
+  const result = await submitReview(db, {
+    thesisId,
+    thesisRegret: scores.thesisRegret ?? null,
+    timingRegret: scores.timingRegret ?? null,
+    positionRegret: scores.positionRegret ?? null,
+    executionRegret: scores.executionRegret ?? null,
+    opportunityRegret: scores.opportunityRegret ?? null,
+    mainReason: optionalText(formData, 'mainReason'),
+    lesson: optionalText(formData, 'lesson'),
+    redoPlan: optionalText(formData, 'redoPlan'),
+  });
+
+  if (!result.ok) {
+    return { errorCode: result.error.code, error: errorMessage(result.error.code) };
+  }
+
+  revalidatePath(`/theses/${thesisId}`);
+  revalidatePath('/theses');
   return { ok: true };
 }

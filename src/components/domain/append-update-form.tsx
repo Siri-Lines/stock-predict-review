@@ -6,6 +6,8 @@ import { appendThesisUpdate, type FormState } from '@/lib/actions/theses';
 import { LIMITS } from '@/lib/domain/limits';
 import { UI, VALIDATION } from '@/lib/i18n/strings';
 
+import { SubmitButton } from './submit-button';
+
 /**
  * The only way to change a thesis after it is frozen: append an event.
  *
@@ -77,6 +79,7 @@ export function AppendUpdateForm({ thesisId }: { thesisId: string }) {
 
       <form
         action={formAction}
+        method="post"
         className="mt-4 flex flex-col gap-4"
         onSubmit={(event) => {
           if (!guard()) event.preventDefault();
@@ -154,13 +157,11 @@ export function AppendUpdateForm({ thesisId }: { thesisId: string }) {
         ) : null}
 
         <div>
-          <button
-            type="submit"
-            disabled={isPending}
-            className="rounded-[var(--radius-input)] bg-accent px-4 py-2 text-sm font-medium text-bg hover:bg-accent-hover disabled:opacity-50"
-          >
-            {isPending ? UI.form.submitting : UI.detail.appendSubmit}
-          </button>
+          <SubmitButton
+            label={UI.detail.appendSubmit}
+            pendingLabel={UI.form.submitting}
+            isPending={isPending}
+          />
         </div>
       </form>
     </section>

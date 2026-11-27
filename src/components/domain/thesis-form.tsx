@@ -14,6 +14,8 @@ import {
   VALIDATION,
 } from '@/lib/i18n/strings';
 
+import { SubmitButton } from './submit-button';
+
 /**
  * Two-step create form: fill, then confirm what is about to be frozen.
  *
@@ -84,7 +86,15 @@ function Label({ htmlFor, children }: { htmlFor: string; children: React.ReactNo
   );
 }
 
-export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
+export function ThesisForm({
+  minResolveDate,
+  claimExample,
+  timeZone,
+}: {
+  minResolveDate: string;
+  claimExample: string;
+  timeZone: string;
+}) {
   const [state, formAction, isPending] = useActionState(createThesis, initialState);
   const [values, setValues] = useState<Values>(EMPTY);
   const [step, setStep] = useState<'edit' | 'confirm'>('edit');
@@ -168,7 +178,7 @@ export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
 
   if (step === 'confirm') {
     return (
-      <form action={formAction} className="flex flex-col gap-6">
+      <form action={formAction} method="post" className="flex flex-col gap-6">
         <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
           <h2 className="text-lg font-semibold tracking-tight">{UI.freeze.title}</h2>
           <p className="mt-1 text-sm text-text-muted">{UI.freeze.body}</p>
@@ -234,13 +244,11 @@ export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            disabled={isPending}
-            className="rounded-[var(--radius-input)] bg-accent px-4 py-2 text-sm font-medium text-bg hover:bg-accent-hover disabled:opacity-50"
-          >
-            {isPending ? UI.form.submitting : UI.form.confirm}
-          </button>
+          <SubmitButton
+            label={UI.form.confirm}
+            pendingLabel={UI.form.submitting}
+            isPending={isPending}
+          />
           <button
             type="button"
             disabled={isPending}
@@ -256,6 +264,7 @@ export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
 
   return (
     <form
+      method="post"
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
@@ -299,12 +308,12 @@ export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
             className={`${inputClass} min-h-20`}
             value={values.claim}
             onChange={(e) => set('claim')(e.target.value)}
-            placeholder={CLAIM_GUIDANCE.good}
+            placeholder={claimExample}
           />
           <div className="rounded-[var(--radius-input)] border border-border bg-surface-2 px-3 py-2 text-xs leading-relaxed text-text-muted">
             <p className="text-text">{CLAIM_GUIDANCE.rule}</p>
             <p className="mt-1">
-              <span className="text-correct">可以冻结</span>：{CLAIM_GUIDANCE.good}
+              <span className="text-correct">可以冻结</span>：{claimExample}
             </p>
             <p>
               <span className="text-incorrect">不能冻结</span>：{CLAIM_GUIDANCE.bad}
@@ -342,7 +351,7 @@ export function ThesisForm({ minResolveDate }: { minResolveDate: string }) {
             value={values.resolveAt}
             onChange={(e) => set('resolveAt')(e.target.value)}
           />
-          <p className="text-xs text-text-faint">{UI.form.resolveAtHint}</p>
+          <p className="text-xs text-text-faint">{UI.form.resolveAtHint(timeZone)}</p>
           <FieldError message={fieldErrors.resolveAt} />
         </div>
 

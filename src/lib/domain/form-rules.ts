@@ -30,6 +30,32 @@ export function toDateInputValue(date: Date): string {
 }
 
 /**
+ * A resolve date far enough out to be a plausible example.
+ *
+ * The claim example is generated from this rather than written down: a
+ * hard-coded date becomes a wrong example within a few months, and an example
+ * that has already expired teaches the opposite of the rule it illustrates.
+ */
+export const CLAIM_EXAMPLE_LEAD_MONTHS = 3;
+
+export function exampleResolveDate(now: Date = new Date()): Date {
+  const date = new Date(now);
+  date.setMonth(date.getMonth() + CLAIM_EXAMPLE_LEAD_MONTHS);
+  return date;
+}
+
+/**
+ * The zone the "not before tomorrow" rule is evaluated in.
+ *
+ * It is the server's, because that is where the rule runs. Naming it in the form
+ * hint is the only honest option: a reader in another zone would otherwise be
+ * told a boundary that is off by up to a day, with no way to notice.
+ */
+export function serverTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
+}
+
+/**
  * Parses `YYYY-MM-DD` as local midnight. Returns null for anything malformed,
  * so a caller can show a field error instead of storing an Invalid Date.
  */

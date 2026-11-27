@@ -536,6 +536,39 @@ against a shared office NAT, which is the wrong shape for both.
 
 ---
 
+## 7. "Not before tomorrow" is evaluated in the server's time zone
+
+The resolve-date rule is checked twice: in the form's `<input type="date" min>`
+and again in the server action. Both evaluate "tomorrow" against the **server's**
+clock and zone, because that is where the rule runs — `earliestResolveDate()` is
+computed in the Server Component and passed down as `minResolveDate`, not
+recomputed in the browser.
+
+That leaves a real gap at the boundary. A reader in UTC−8 and a server in
+`Asia/Shanghai` disagree about which calendar day it is for up to fourteen hours,
+so the earliest acceptable date can differ by one day between what the reader
+believes and what the server enforces. Two failure modes, in opposite directions:
+
+- **Server is ahead.** The reader picks what they think is tomorrow and is
+  refused, with no visible reason — the date looks fine to them.
+- **Server is behind.** The reader is allowed a date they consider today, and the
+  claim they wrote intending "tomorrow" is already expired when they submit it.
+
+Neither is likely to bite a single-user journal whose owner lives in the same zone
+as the deployment, which is why the rule is not replaced with an explicit
+timezone selector. But the boundary has to be *stated*, not hidden: the hint
+under the field names the zone — `不早于明天（按服务器时区 Asia/Shanghai 计算）` —
+so a reader in another zone can see the discrepancy instead of guessing at it.
+`serverTimeZone()` supplies the name from `Intl` and falls back to `UTC` rather
+than rendering an empty pair of parentheses.
+
+**If this ever needed to be exact**, the fix is not a client-side check — that
+would let a browser with a wrong clock define the rule. It is to store the
+author's zone with the thesis and compare in that zone server-side, which is a
+column on a table that cannot be altered. Worth knowing before reaching for it.
+
+---
+
 ## Open questions for review
 
 - **Colour convention — decided.** Red = up for `zh`, green = up otherwise;

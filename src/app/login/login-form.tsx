@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 
+import { SubmitButton } from '@/components/domain/submit-button';
 import { AUTH } from '@/lib/i18n/strings';
 
 import { authenticate, type AuthState } from './actions';
@@ -15,7 +16,7 @@ export function LoginForm() {
   const [state, formAction, isPending] = useActionState(authenticate, initialState);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} method="post" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="email"
@@ -60,24 +61,21 @@ export function LoginForm() {
       ) : null}
 
       <div className="mt-2 flex flex-wrap gap-3">
-        <button
-          type="submit"
+        <SubmitButton
+          label={AUTH.signIn}
+          pendingLabel={AUTH.working}
+          isPending={isPending}
           name="intent"
           value="signin"
-          disabled={isPending}
-          className="rounded-[var(--radius-input)] bg-accent px-4 py-2 text-sm font-medium text-bg hover:bg-accent-hover disabled:opacity-50"
-        >
-          {isPending ? AUTH.working : AUTH.signIn}
-        </button>
-        <button
-          type="submit"
+        />
+        <SubmitButton
+          label={AUTH.signUp}
+          pendingLabel={AUTH.working}
+          isPending={isPending}
+          variant="secondary"
           name="intent"
           value="signup"
-          disabled={isPending}
-          className="rounded-[var(--radius-input)] border border-border px-4 py-2 text-sm font-medium text-text hover:border-border-strong disabled:opacity-50"
-        >
-          {AUTH.signUp}
-        </button>
+        />
       </div>
     </form>
   );

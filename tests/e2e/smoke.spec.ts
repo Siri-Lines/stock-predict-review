@@ -1,104 +1,117 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+
+import { createThesis, registerNewUser, waitForHydration } from './support';
 
 /**
- * The one flow the product exists for, start to finish:
+ * The full arc, in one browser, against one real database:
  *
- *   register → create a thesis → confirm the freeze → land on the detail page
- *   → reload → it is still there, unchanged.
+ *   register → create → confirm the freeze → append an update → settle
+ *   → review → reload → everything is still there.
  *
  * The reload is the assertion that matters. Everything before it proves the
- * form works; the reload proves the record was written to the database and is
- * read back by a different request, which is the difference between a journal
- * and a to-do list.
+ * forms work; the reload proves the record was written and is read back by a
+ * different request, which is the difference between a journal and a to-do list.
  */
 
-function isoDate(daysFromNow: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + daysFromNow);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-/**
- * Waits for React to take over, not merely for the HTML to arrive.
- *
- * Without this the first click can land on server-rendered markup and be handled
- * by the browser's default form submission — a GET that throws away everything
- * typed. The app raises `data-hydrated` on `<html>` when it is ready; see
- * src/components/domain/hydration-signal.tsx.
- */
-async function waitForHydration(page: Page): Promise<void> {
-  await page.waitForSelector('html[data-hydrated="true"]', { state: 'attached' });
-}
-
-test('a frozen thesis survives a reload', async ({ page }) => {
-  // Fresh address every run: a retry must not collide with the account the
-  // first attempt created, and the emails are cheap to throw away.
-  const email = `e2e-${crypto.randomUUID()}@example.com`;
-  const password = 'e2e-password-1';
-
-  await page.goto('/login');
-  await waitForHydration(page);
-
-  await page.getByRole('textbox', { name: '邮箱' }).fill(email);
-  await page.getByLabel('密码', { exact: true }).fill(password);
-  await page.getByRole('button', { name: '创建账号' }).click();
-
-  // Sign-up returns a session locally (email confirmation is off), so the app
-  // lands on the journal rather than on a "check your inbox" screen.
-  await page.waitForURL('**/theses');
-  await expect(page.getByRole('heading', { name: '我的观点' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '还没有观点' })).toBeVisible();
-
-  await page.getByRole('navigation').getByRole('link', { name: '新建观点' }).click();
-  await page.waitForURL('**/theses/new');
-
+test('a thesis survives create, update, settle and review', async ({ page }) => {
   const claim = 'BTC 在 2026-06-30 收盘价高于 80,000 美元';
 
-  await page.getByLabel('标的代码').fill('BTC');
-  await page.getByLabel('市场').selectOption('CRYPTO');
-  await page.getByLabel('命题').fill(claim);
-  await page.getByLabel('概率').fill('60');
-  await page.getByLabel('结算日').fill(isoDate(30));
-  await page.getByLabel('论点正文').fill('减半后供给收缩，现货 ETF 持续净流入。');
+  await registerNewUser(page);
+  await expect(page.getByRole('heading', { name: '还没有观点' })).toBeVisible();
 
-  await page.getByRole('button', { name: '下一步：确认冻结' }).click();
-
-  // The confirmation screen must show what is about to become permanent,
-  // including the probability that will be frozen.
-  await expect(page.getByRole('heading', { name: '确认冻结' })).toBeVisible();
-  await expect(page.getByText(claim, { exact: true })).toBeVisible();
-  await expect(page.getByText('60%', { exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: '确认并冻结' }).click();
-
-  await page.waitForURL(/\/theses\/[0-9a-f-]{36}$/);
-  const detailUrl = page.url();
+  const detailUrl = await createThesis(page, { claim, probability: '60' });
 
   await expect(page.getByText(claim, { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '事件时间线' })).toBeVisible();
-  await expect(page.getByText('创建并冻结')).toBeVisible();
-
-  // The detail page shows the frozen 60% twice — as the current probability and
-  // as the initial one — because on a fresh thesis nothing has moved yet. Both
-  // being present is the assertion, not a duplicate to work around.
+  // Exactly two: current and initial. They are equal before any update, and the
+  // page deliberately shows both rather than collapsing a freshly frozen record
+  // into a single number.
   await expect(page.getByText('60%', { exact: true })).toHaveCount(2);
 
-  // The record is not editable, and the page says so rather than offering an
-  // edit control that the database would refuse anyway.
-  await expect(page.getByRole('heading', { name: '追加更新' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '编辑' })).toHaveCount(0);
+  // ---- append an update ------------------------------------------------
+  await page.getByLabel('更新内容').fill('ETF 单周净流入 21 亿美元，为历史第三高。判断维持。');
+  await page.getByLabel('新概率（选填）').fill('70');
+  // `exact` because "取消原因（选填）" — the cancel form's textarea, in the
+  // neighbouring column — also contains "原因（选填）".
+  await page.getByLabel('原因（选填）', { exact: true }).fill('资金面强于预期');
+  await page.getByRole('button', { name: '追加', exact: true }).click();
 
+  const updateEvent = page.getByRole('listitem').filter({ hasText: '追加更新' });
+  await expect(updateEvent).toContainText('ETF 单周净流入');
+  await expect(updateEvent).toContainText('70%');
+
+  // The frozen 60 stays visible next to the new 70 — that is the point of an
+  // initial-vs-current pair. Two values, so `60%` narrows to exactly one node:
+  // the update moved the current probability, not the frozen one.
+  await expect(page.getByText('60%', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('70%', { exact: true })).toHaveCount(1);
+
+  // ---- settle ----------------------------------------------------------
+  await page.getByRole('radio', { name: '命题为真' }).check();
+  await page.getByRole('button', { name: '下一步：确认结算' }).click();
+
+  await expect(page.getByRole('heading', { name: '确认结算' })).toBeVisible();
+  await expect(page.getByText('结算不可撤销', { exact: false })).toBeVisible();
+
+  await page.getByRole('button', { name: '确认结算，不可撤销' }).click();
+
+  await expect(page.getByText('已结算', { exact: true })).toBeVisible();
+  // No way back: the append form is replaced by the locked notice.
+  await expect(page.getByRole('heading', { name: '追加更新' })).toHaveCount(0);
+  await expect(page.getByText('当前状态不允许继续追加更新。')).toBeVisible();
+
+  // ---- review ----------------------------------------------------------
+  await expect(page.getByRole('heading', { name: '复盘' })).toBeVisible();
+
+  // Two dimensions scored, three left at the default "not applicable".
+  const judgement = page.getByRole('group', { name: '判断' });
+  await judgement.getByRole('checkbox', { name: '不适用' }).uncheck();
+  await judgement.getByRole('slider').fill('8');
+
+  const timing = page.getByRole('group', { name: '时机' });
+  await timing.getByRole('checkbox', { name: '不适用' }).uncheck();
+  await timing.getByRole('slider').fill('7');
+
+  await page.getByLabel('主要原因（选填）').fill('资金面比预期强');
+  await page.getByLabel('教训（选填）').fill('进场偏晚');
+
+  await page.getByRole('button', { name: '下一步：确认复盘' }).click();
+
+  // The last screen before an immutable row: what will be saved, including the
+  // dimensions that will be stored as null rather than as 0.
+  await expect(page.getByRole('heading', { name: '确认复盘' })).toBeVisible();
+  await expect(page.getByText('8 / 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('7 / 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('不适用', { exact: true })).toHaveCount(3);
+
+  await page.getByRole('button', { name: '确认保存复盘' }).click();
+
+  await expect(page.getByRole('heading', { name: '已复盘' })).toBeVisible();
+  await expect(page.getByText('8 / 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('不适用', { exact: true })).toHaveCount(3);
+
+  // ---- reload ----------------------------------------------------------
   await page.reload();
   await waitForHydration(page);
 
   expect(page.url()).toBe(detailUrl);
   await expect(page.getByText(claim, { exact: true })).toBeVisible();
-  await expect(page.getByText('60%', { exact: true })).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: '已复盘' })).toBeVisible();
+  await expect(page.getByText('8 / 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('不适用', { exact: true })).toHaveCount(3);
 
-  // And it is in the list, read back by a separate request.
+  // Four events: created, updated, resolved, reviewed.
+  await expect(page.getByRole('heading', { name: '事件时间线' })).toBeVisible();
+  for (const label of ['创建并冻结', '追加更新', '结算', '复盘']) {
+    await expect(page.getByRole('listitem').filter({ hasText: label }).first()).toBeVisible();
+  }
+
+  // ---- and it is in the list, read back by a separate request -----------
   await page.getByRole('link', { name: '← 返回列表' }).click();
   await page.waitForURL('**/theses');
+  await expect(page.getByText(claim, { exact: false })).toBeVisible();
+
+  // The filter is a URL, so the same rows are reachable by link.
+  await page.getByRole('link', { name: '已复盘', exact: true }).click();
+  await page.waitForURL('**/theses?status=reviewed');
   await expect(page.getByText(claim, { exact: false })).toBeVisible();
 });

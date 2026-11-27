@@ -44,3 +44,37 @@ export type EventType = (typeof EVENT_TYPES)[number];
 /** trades.side: check (side in ('buy','sell','short','cover')) */
 export const TRADE_SIDES = ['buy', 'sell', 'short', 'cover'] as const;
 export type TradeSide = (typeof TRADE_SIDES)[number];
+
+/**
+ * The five regret dimensions of a review, keyed by the name the data access
+ * layer uses. `reviews` holds one nullable smallint per dimension, so the form,
+ * the schema and the column list all iterate this array rather than repeating
+ * five near-identical blocks.
+ */
+export const REGRET_FIELDS = [
+  'thesisRegret',
+  'timingRegret',
+  'positionRegret',
+  'executionRegret',
+  'opportunityRegret',
+] as const;
+export type RegretField = (typeof REGRET_FIELDS)[number];
+
+/** The same five, mapped to their column, for the one place that reads a row. */
+export const REGRET_COLUMNS: Readonly<Record<RegretField, string>> = {
+  thesisRegret: 'thesis_regret',
+  timingRegret: 'timing_regret',
+  positionRegret: 'position_regret',
+  executionRegret: 'execution_regret',
+  opportunityRegret: 'opportunity_regret',
+};
+
+/** Thesis statuses, in the order the filter offers them. */
+export const THESIS_STATUSES = [
+  'active',
+  'pending_resolution',
+  'resolved',
+  'cancelled',
+  'reviewed',
+] as const;
+export type ThesisStatus = (typeof THESIS_STATUSES)[number];

@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 import type { ThesisSummary } from '@/lib/db/queries';
 import { daysUntil, formatDate, formatProbability } from '@/lib/format';
-import { MARKET_LABELS, UI } from '@/lib/i18n/strings';
+import { MARKET_LABELS, STATUS_LABELS, UI } from '@/lib/i18n/strings';
 
 import { StatusBadge } from './status-badge';
 
@@ -12,13 +12,17 @@ import { StatusBadge } from './status-badge';
  * Every row answers three questions in a fixed reading order: what was claimed,
  * how likely I said it was, and when it settles. Probability is tabular and
  * always carries its unit; the status badge carries a word, not just a colour.
+ *
+ * An overdue thesis — settled date passed, still unresolved — is the one row
+ * that needs a reader's attention today, so it gets a marker in the gutter as
+ * well as the label. Colour and text, never colour alone.
  */
 export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
   const remaining = daysUntil(thesis.resolveAt);
-  const settled = thesis.status !== 'active';
+  const overdue = thesis.status === 'pending_resolution';
 
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li className={`border-b border-border last:border-b-0 ${overdue ? 'border-l-2 border-l-warn' : ''}`}>
       <Link
         href={`/theses/${thesis.id}`}
         className="flex flex-col gap-2 px-4 py-4 hover:bg-surface-2 sm:px-5"
@@ -30,7 +34,12 @@ export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
               {MARKET_LABELS[thesis.market] ?? thesis.market}
             </span>
           </div>
-          <StatusBadge status={thesis.status} />
+          <div className="flex items-center gap-2">
+            {overdue ? (
+              <span className="text-xs text-warn">{UI.filter.overdueTag}</span>
+            ) : null}
+            <StatusBadge status={thesis.status} />
+          </div>
         </div>
 
         <p className="line-clamp-2 text-sm text-text">{thesis.claim}</p>
@@ -48,8 +57,12 @@ export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
           <span className="tnum">
             {UI.detail.resolveOn} {formatDate(thesis.resolveAt)}
           </span>
-          <span className="text-text-faint">
-            {settled ? null : remaining > 0 ? `还有 ${remaining} 天` : '已到期，待结算'}
+          <span className={overdue ? 'text-warn' : 'text-text-faint'}>
+            {overdue
+              ? `${STATUS_LABELS[thesis.status]} · 已过期 ${Math.abs(remaining)} 天`
+              : remaining > 0
+                ? `还有 ${remaining} 天`
+                : null}
           </span>
         </div>
       </Link>

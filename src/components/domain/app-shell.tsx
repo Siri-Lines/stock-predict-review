@@ -31,6 +31,9 @@ export async function AppShell({ children }: { children: ReactNode }) {
               <Link href="/theses" className="text-text-muted hover:text-text">
                 {UI.theses}
               </Link>
+              <Link href="/trades" className="text-text-muted hover:text-text">
+                {UI.trades.title}
+              </Link>
               <Link href="/theses/new" className="text-text-muted hover:text-text">
                 {UI.newThesis}
               </Link>

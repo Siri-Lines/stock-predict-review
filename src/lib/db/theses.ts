@@ -13,8 +13,9 @@ import {
   type SubmitThesisInput,
 } from '@/lib/domain/schemas';
 
-import { toDomainError, type DomainError, type Result } from './errors';
+import { toDomainError, type Result } from './errors';
 import type { Database } from './types';
+import { formatIssues, invalid } from './validation';
 
 type Db = SupabaseClient<Database>;
 
@@ -29,19 +30,6 @@ type Db = SupabaseClient<Database>;
  * authority on the server side; the form may reuse the same schema for immediate
  * feedback, but that is a convenience, not the guarantee.
  */
-
-function invalid(message: string): { ok: false; error: DomainError } {
-  return { ok: false, error: { code: 'invalid_input', message } };
-}
-
-function formatIssues(error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> }) {
-  return error.issues
-    .map((issue) => {
-      const path = issue.path.map(String).join('.');
-      return path ? `${path}: ${issue.message}` : issue.message;
-    })
-    .join('; ');
-}
 
 export async function submitThesis(
   db: Db,
