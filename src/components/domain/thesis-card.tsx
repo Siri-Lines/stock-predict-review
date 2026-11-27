@@ -20,6 +20,12 @@ import { StatusBadge } from './status-badge';
 export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
   const remaining = daysUntil(thesis.resolveAt);
   const overdue = thesis.status === 'pending_resolution';
+  /**
+   * A countdown belongs to a record that can still change. Showing "还有 30 天"
+   * beside an 已复盘 badge would describe a wait that has already ended — and it
+   * is reachable, because a thesis may be settled before its resolve date.
+   */
+  const open = thesis.status === 'active' || overdue;
 
   return (
     <li className={`border-b border-border last:border-b-0 ${overdue ? 'border-l-2 border-l-warn' : ''}`}>
@@ -58,11 +64,11 @@ export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
             {UI.detail.resolveOn} {formatDate(thesis.resolveAt)}
           </span>
           <span className={overdue ? 'text-warn' : 'text-text-faint'}>
-            {overdue
-              ? `${STATUS_LABELS[thesis.status]} · 已过期 ${Math.abs(remaining)} 天`
-              : remaining > 0
-                ? `还有 ${remaining} 天`
-                : null}
+            {!open
+              ? null
+              : overdue
+                ? `${STATUS_LABELS[thesis.status]} · 已过期 ${Math.abs(remaining)} 天`
+                : `还有 ${remaining} 天`}
           </span>
         </div>
       </Link>

@@ -114,4 +114,9 @@ test('a thesis survives create, update, settle and review', async ({ page }) => 
   await page.getByRole('link', { name: '已复盘', exact: true }).click();
   await page.waitForURL('**/theses?status=reviewed');
   await expect(page.getByText(claim, { exact: false })).toBeVisible();
+
+  // No countdown on a closed record. This thesis was settled well before its
+  // resolve date, so the card used to read "还有 30 天" beside an 已复盘 badge —
+  // a wait that had already ended.
+  await expect(page.getByText(/还有 \d+ 天/)).toHaveCount(0);
 });
