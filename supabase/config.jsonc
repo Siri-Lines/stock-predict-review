@@ -4,7 +4,12 @@
   // https://supabase.com/docs/guides/local-development/cli/config
   // A string used to distinguish different Supabase projects on the same host. Defaults to the
   // working directory name when running `supabase init`.
-  "project_id": "2026-11-26-19-28-17",
+  //
+  // Set by hand: the directory it lives in is called "predict review", and a project
+  // id becomes a Docker container and volume prefix, where a space is not allowed.
+  // It was "2026-11-26-19-28-17" — the name of the scratch folder this repo was
+  // first scaffolded in, which meant nothing outside that one machine.
+  "project_id": "mirror",
 
   "api": {
     "enabled": true,
