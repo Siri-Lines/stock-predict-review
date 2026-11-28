@@ -178,7 +178,7 @@ export function ThesisForm({
 
   if (step === 'confirm') {
     return (
-      <form action={formAction} method="post" className="flex flex-col gap-6">
+      <form action={formAction} className="flex flex-col gap-6">
         <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
           <h2 className="text-lg font-semibold tracking-tight">{UI.freeze.title}</h2>
           <p className="mt-1 text-sm text-text-muted">{UI.freeze.body}</p>

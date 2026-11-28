@@ -79,7 +79,6 @@ export function AppendUpdateForm({ thesisId }: { thesisId: string }) {
 
       <form
         action={formAction}
-        method="post"
         className="mt-4 flex flex-col gap-4"
         onSubmit={(event) => {
           if (!guard()) event.preventDefault();

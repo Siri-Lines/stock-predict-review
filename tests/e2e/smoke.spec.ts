@@ -6,7 +6,7 @@ import { createThesis, registerNewUser, waitForHydration } from './support';
  * The full arc, in one browser, against one real database:
  *
  *   register → create → confirm the freeze → append an update → settle
- *   → review → reload → everything is still there.
+ *   → review → reload → everything is still there → cancel a second thesis.
  *
  * The reload is the assertion that matters. Everything before it proves the
  * forms work; the reload proves the record was written and is read back by a
@@ -45,16 +45,39 @@ test('a thesis survives create, update, settle and review', async ({ page }) => 
   await expect(page.getByText('60%', { exact: true })).toHaveCount(1);
   await expect(page.getByText('70%', { exact: true })).toHaveCount(1);
 
-  // ---- settle ----------------------------------------------------------
+  // ---- settle: early, because the resolve date has not arrived ---------
   await page.getByRole('radio', { name: '命题为真' }).check();
+
+  // This thesis cannot be settled on time — its resolve date is in the future —
+  // so settling it means settling it early, and the note becomes mandatory. The
+  // guard has to hold before the browser can reach a confirmation screen: a
+  // reason for judging before the deciding moment is the whole record.
+  await page.getByRole('button', { name: '下一步：确认结算' }).click();
+  await expect(page.getByRole('heading', { name: '确认结算' })).toHaveCount(0);
+  // `filter`, because Next's route announcer is also role="alert" — the element
+  // is not the only alert on the page, the message is what identifies it.
+  await expect(page.getByRole('alert').filter({ hasText: '提前结算必须在备注里写清楚' })).toBeVisible();
+
+  await page.getByLabel('备注', { exact: true }).fill('价格连续三日收在目标价之上，命题前提已经成立。');
   await page.getByRole('button', { name: '下一步：确认结算' }).click();
 
   await expect(page.getByRole('heading', { name: '确认结算' })).toBeVisible();
   await expect(page.getByText('结算不可撤销', { exact: false })).toBeVisible();
 
-  await page.getByRole('button', { name: '确认结算，不可撤销' }).click();
+  // The second screen names what the first one deliberately did not: this is
+  // early, by N days. That is the extra step early settlement was given.
+  await page.getByRole('button', { name: '下一步：确认提前结算' }).click();
+
+  await expect(page.getByRole('heading', { name: '提前结算' })).toBeVisible();
+  await expect(page.getByText(/提前 \d+ 天结算/)).toBeVisible();
+  await expect(page.getByText('提前结算不可撤销', { exact: false })).toBeVisible();
+
+  await page.getByRole('button', { name: '确认提前结算，不可撤销' }).click();
 
   await expect(page.getByText('已结算', { exact: true })).toBeVisible();
+  // The mark is on the record itself, not only in the form copy that produced it.
+  await expect(page.getByText('结算时机')).toBeVisible();
+  await expect(page.getByText(/提前 \d+ 天结算/)).toBeVisible();
   // No way back: the append form is replaced by the locked notice.
   await expect(page.getByRole('heading', { name: '追加更新' })).toHaveCount(0);
   await expect(page.getByText('当前状态不允许继续追加更新。')).toBeVisible();
@@ -119,4 +142,22 @@ test('a thesis survives create, update, settle and review', async ({ page }) => 
   // resolve date, so the card used to read "还有 30 天" beside an 已复盘 badge —
   // a wait that had already ended.
   await expect(page.getByText(/还有 \d+ 天/)).toHaveCount(0);
+
+  // ---- cancel: the reason is required, and there is no way past it -------
+  await createThesis(page, { claim: '第二笔测试：失效条件触发时取消' });
+
+  await page.getByRole('button', { name: '下一步：确认取消' }).click();
+  // Either the browser's own `required` check or the form's guard stops this;
+  // what matters is that an empty reason cannot reach the confirmation screen.
+  await expect(page.getByRole('heading', { name: '确认取消' })).toHaveCount(0);
+
+  await page.getByLabel('取消原因').fill('失效条件触发：ETF 连续四周净流出。');
+  await page.getByRole('button', { name: '下一步：确认取消' }).click();
+
+  // The reason is read back before it becomes permanent.
+  await expect(page.getByRole('heading', { name: '确认取消' })).toBeVisible();
+  await expect(page.getByText('失效条件触发：ETF 连续四周净流出。')).toBeVisible();
+
+  await page.getByRole('button', { name: '确认取消，不可撤销' }).click();
+  await expect(page.getByText('已取消', { exact: true })).toBeVisible();
 });

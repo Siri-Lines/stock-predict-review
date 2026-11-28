@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import type { DomainErrorCode } from '@/lib/db/errors';
+import { getThesis } from '@/lib/db/queries';
 import { createServerSupabase } from '@/lib/db/server';
 import {
   appendUpdate,
@@ -14,7 +15,8 @@ import {
 } from '@/lib/db/theses';
 import { earliestResolveDate, parseDateInput } from '@/lib/domain/form-rules';
 import { DIRECTIONS, MARKETS, REGRET_FIELDS } from '@/lib/domain/limits';
-import { errorMessage, FIELD_LABELS, VALIDATION } from '@/lib/i18n/strings';
+import { daysBeforeResolve } from '@/lib/domain/settlement';
+import { errorMessage, FIELD_LABELS, UI, VALIDATION } from '@/lib/i18n/strings';
 
 /**
  * Server actions are thin: parse the form, enforce the one product rule the
@@ -180,6 +182,14 @@ export async function appendThesisUpdate(
  * radio group submits; anything else is refused here rather than sent to the
  * database as `false`, which is what a careless `Boolean(formData.get(...))`
  * would do to the string `"false"`.
+ *
+ * **Early settlement needs a note, and that is checked here rather than only in
+ * the form.** The database permits settling any `active` thesis whatever its
+ * resolve date, so "this was early" is derived by comparing the resolve date to
+ * today — which means the rule cannot be enforced by a constraint. Reading the
+ * thesis first costs one round trip on an action that happens once per record,
+ * and it is the difference between a rule and a hint: a browser can skip the
+ * form's guard, it cannot skip this one.
  */
 export async function resolveThesisAction(
   _prev: FormState,
@@ -197,11 +207,26 @@ export async function resolveThesisAction(
   }
 
   const db = await createServerSupabase();
+
+  const existing = await getThesis(db, thesisId);
+  if (!existing.ok) {
+    return { errorCode: existing.error.code, error: errorMessage(existing.error.code) };
+  }
+
+  const note = optionalText(formData, 'note');
+  if (daysBeforeResolve(existing.data.resolveAt) > 0 && note === null) {
+    return {
+      errorCode: 'invalid_input',
+      error: errorMessage('invalid_input'),
+      fieldErrors: { note: VALIDATION.earlyNoteRequired },
+    };
+  }
+
   const result = await resolveThesis(db, {
     thesisId,
     outcome: rawOutcome === 'true',
     resolutionPrice: optionalNumber(formData, 'resolutionPrice'),
-    note: optionalText(formData, 'note'),
+    note,
   });
 
   if (!result.ok) {
@@ -213,17 +238,35 @@ export async function resolveThesisAction(
   return { ok: true };
 }
 
+/**
+ * Cancel a thesis.
+ *
+ * The reason is required, and not for tidiness. Cancelling removes a thesis from
+ * the accuracy statistics, which makes it the one action with an incentive
+ * attached: a prediction that is going badly can be cancelled instead of
+ * settled, and the number that would have been wrong never gets computed. A
+ * mandatory reason does not remove that incentive — it makes each use of it a
+ * written, permanent, countable event. design-notes §8 records the risk and the
+ * analysis page's answer to it.
+ */
 export async function cancelThesisAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
   const thesisId = text(formData, 'thesisId');
+  const reason = optionalText(formData, 'reason');
+
+  if (reason === null) {
+    return {
+      errorCode: 'invalid_input',
+      error: errorMessage('invalid_input'),
+      fieldErrors: { reason: VALIDATION.required(UI.outcome.cancelReason) },
+    };
+  }
+
   const db = await createServerSupabase();
 
-  const result = await cancelThesis(db, {
-    thesisId,
-    reason: optionalText(formData, 'reason'),
-  });
+  const result = await cancelThesis(db, { thesisId, reason });
 
   if (!result.ok) {
     return { errorCode: result.error.code, error: errorMessage(result.error.code) };

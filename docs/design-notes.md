@@ -569,6 +569,133 @@ column on a table that cannot be altered. Worth knowing before reaching for it.
 
 ---
 
+## 8. Cancelling can be used to hide a bad prediction
+
+A cancelled thesis never enters the accuracy statistics. That is the correct
+default — a prediction that stopped being a prediction did not come true and did
+not come false, and scoring it either way would be inventing an outcome.
+
+It is also the only incentive in the product. A thesis going badly can be
+cancelled instead of settled, and the number that would have been wrong never
+gets computed. Nobody has to lie; they only have to reach for the exit that
+exists. This is worth stating plainly because the mechanism is invisible: the
+accuracy figure stays clean, and the reason it is clean is that the evidence
+against it was filed under "no longer applicable".
+
+**Three responses, in increasing order of what they actually buy:**
+
+1. **A required reason.** Cancelling now demands a written justification, in the
+   form and again in the server action. This removes no incentive — it makes
+   every use of it a permanent, countable, human-readable event. That is the
+   difference between an escape hatch and an anonymous one.
+2. **Nothing is quiet.** The record keeps an 已取消 badge, the reason sits in the
+   timeline forever, and a cancelled thesis can never be settled afterwards —
+   `cancel_thesis` is one-way. The exit cannot be used to buy time and then
+   decided later.
+3. **The ratio is on the page.** The analysis view must show the cancelled count
+   and its share next to the resolved count (Stage 4 requires this). This is the
+   only response that addresses the incentive rather than the record: if a third
+   of a journal is cancelled, that *is* the finding, and it is visible without
+   anyone having to be accused of anything.
+
+**Two fixes that were deliberately rejected.**
+
+- *Count cancelled as wrong.* Tempting, and wrong. Invalidation conditions are a
+  feature: a thesis that says "sell if BTC closes below 60k" has done its job when
+  that triggers, and scoring it as a failed prediction would punish exactly the
+  discipline the product exists to encourage. It would also make an honest cancel
+  cost the same as a dishonest one, which removes the remaining signal.
+- *Remove the cancel action.* Then people write fewer predictions they are unsure
+  about, which biases the sample in a way no statistic can detect. A visible
+  escape hatch beats an invisible filter on what gets written.
+
+**The residual risk, stated rather than solved.** A reader can still cancel
+everything and see no accuracy number at all. The mitigation is not a rule — it is
+that the analysis page shows the denominator. "0 已结算 / 12 已取消" is a more
+informative statement than an empty accuracy panel pretending there is nothing to
+report, and suppressing the accuracy panel below a sample threshold (§4 of the
+Stage 4 requirements) makes that ratio the thing the reader sees.
+
+---
+
+## 9. The trade compensation can fail, and that is a known limit
+
+`createTrade` writes twice: the fill, then the link to a thesis. They are separate
+HTTP requests and cannot be one transaction, so a failed link is undone by
+deleting the fill. Three ways that leaves the data wrong, in order of likelihood:
+
+1. **The compensating delete fails too.** Network, expired token, or the row is
+   gone already. The result is an orphan fill: a trade with no thesis link, which
+   the reader did not ask for in that shape. The error message includes the trade
+   id, but nothing retries and nothing cleans up. Trades are deletable, so the
+   reader can remove it by hand — which is the entire reason this is tolerable
+   rather than fatal.
+2. **The delete succeeds and the response is lost.** The caller retries and gets a
+   fresh fill. Correct outcome, one wasted round trip.
+3. **Both writes succeed and the response is lost.** The caller retries and now
+   there are two fills and two links. There is no idempotency key, so nothing
+   distinguishes the retry from a genuine second purchase.
+
+**Why not a transaction.** The honest fix is one `SECURITY DEFINER` function doing
+both inserts, which is how every immutable write in this codebase works. But
+`trades` and `thesis_trades` are user-editable *by design* — a fill is a fact about
+the world, and a mis-typed quantity must be correctable — and the price of that
+design is that they sit behind RLS rather than behind a function. PostgREST offers
+no multi-statement transaction, so the choice is between this compensation and
+giving up editability. For a personal journal with a handful of rows the
+compensation is the better trade, and the failure it can leave behind is a stray
+row that can be deleted in one click.
+
+**What would promote this from a limit to a bug.** Anything that treats trade
+counts as load-bearing: P&L, position sizing, "how often do I act on my theses".
+The analysis page reports counts only, never money, and that is part of why. If
+trade data ever becomes financial, this section becomes a blocker and trades move
+behind a function.
+
+---
+
+## 10. `method="post"` on a form with a function action was not a safeguard
+
+Stage 2 added `method="post"` to every form, to stop a native submit during the
+hydration window from becoming a GET that put the typed values in the URL and
+cleared the form. The intent was right; the attribute was doing nothing, and it
+was actively producing a defect.
+
+What the browser console said, once an end-to-end run was watched closely:
+
+1. `Cannot specify a encType or method for a form that specifies a function as
+   the action. React provides those automatically. They will get overridden.`
+2. A hydration mismatch on every page with a form: server rendered `method="post"`,
+   client rendered `method="POST"`.
+
+`node_modules/react-dom` explains both. For `action={fn}` the server renderer
+takes `method`/`encType` from `getCustomFormFields()` — overwriting whatever the
+component passed — or, when there is no resumable state, sets them to `null` and
+emits `action="javascript:throw new Error(...)"` instead. Neither branch keeps the
+prop. The prop reached the HTML only because React wrote *its own* lowercase
+`post` on the server and the client then set the property to uppercase `POST`.
+
+Removing the attribute from the five forms whose `action` is a function cleared
+both messages. The SSR output of the login form is now:
+
+```html
+<form class="flex flex-col gap-4" action="" encType="multipart/form-data" method="POST">
+```
+
+with no attribute written by us. What prevents the GET fallback is React's own
+`method="POST"` plus the submit button being disabled until hydration — the
+second half of the same Stage 2 requirement, which was carrying the weight all
+along.
+
+**The rule now.** Do not pass `method`, `encType` or `target` to `<form
+action={fn}>`: React overrides them, and a lowercase value produces a hydration
+mismatch React will not patch. Keep `method="post"` on the forms that submit
+through `onSubmit` and have no `action` — four remaining in the app — because
+nothing else supplies one there, and that is exactly the pre-hydration case the
+attribute was meant for.
+
+---
+
 ## Open questions for review
 
 - **Colour convention — decided.** Red = up for `zh`, green = up otherwise;

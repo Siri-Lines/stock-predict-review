@@ -15,6 +15,12 @@ const config = [
       'playwright-report/**',
       'test-results/**',
       'next-env.d.ts',
+      /**
+       * Tool state, not source: local logs, screenshots, and any build directory
+       * parked here while a rebuild is in flight. Linting it reports hundreds of
+       * errors in generated bundles that nobody wrote.
+       */
+      '.workbuddy/**',
     ],
   },
   ...nextCoreWebVitals,

@@ -6,6 +6,7 @@ import { AppendUpdateForm } from '@/components/domain/append-update-form';
 import { CancelForm } from '@/components/domain/cancel-form';
 import { ErrorPanel } from '@/components/domain/error-panel';
 import { EventTimeline } from '@/components/domain/event-timeline';
+import { OutcomeMark } from '@/components/domain/outcome-mark';
 import { ResolveForm } from '@/components/domain/resolve-form';
 import { ReviewForm } from '@/components/domain/review-form';
 import { ReviewSummary } from '@/components/domain/review-summary';
@@ -19,6 +20,7 @@ import {
 } from '@/lib/db/queries';
 import { createServerSupabase } from '@/lib/db/server';
 import { thesisIdSchema } from '@/lib/domain/schemas';
+import { daysBeforeResolve, settlementDaysEarly } from '@/lib/domain/settlement';
 import { formatDate, formatDateTime, formatPrice, formatProbability } from '@/lib/format';
 import { DIRECTION_LABELS, errorMessage, MARKET_LABELS, SIDE_LABELS, UI } from '@/lib/i18n/strings';
 
@@ -105,6 +107,14 @@ export default async function ThesisDetailPage({
   const open = t.status === 'active' || t.status === 'pending_resolution';
   const reviewRecord = review.ok ? review.data : null;
 
+  /**
+   * How many days are left before this settles. Passed to the resolve form so
+   * the "this would be early" warning is decided on the server — the browser's
+   * clock is not authoritative for a rule about the record's own date.
+   */
+  const daysLeft = open ? daysBeforeResolve(t.resolveAt) : 0;
+  const earlyDays = t.resolvedAt ? settlementDaysEarly(t.resolveAt, t.resolvedAt) : 0;
+
   return (
     <div className="flex flex-col gap-6">
       <Header thesis={t} />
@@ -147,9 +157,13 @@ export default async function ThesisDetailPage({
 
           {t.outcome !== null ? (
             <Field label={UI.detail.outcome}>
-              <span className={t.outcome ? 'text-correct' : 'text-incorrect'}>
-                {t.outcome ? UI.detail.outcomeTrue : UI.detail.outcomeFalse}
-              </span>
+              <OutcomeMark outcome={t.outcome} />
+            </Field>
+          ) : null}
+
+          {t.resolvedAt !== null && earlyDays > 0 ? (
+            <Field label={UI.detail.settlementTiming}>
+              <span className="tnum text-text-muted">{UI.detail.earlyBy(earlyDays)}</span>
             </Field>
           ) : null}
         </dl>
@@ -187,7 +201,11 @@ export default async function ThesisDetailPage({
                 <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-text-faint">
                   {UI.outcome.resolveTitle}
                 </h3>
-                <ResolveForm thesisId={t.id} />
+                <ResolveForm
+                  thesisId={t.id}
+                  daysLeft={daysLeft}
+                  resolveOn={formatDate(t.resolveAt)}
+                />
               </div>
 
               <div className="flex flex-col gap-3 lg:border-l lg:border-border lg:pl-6">
@@ -211,7 +229,8 @@ export default async function ThesisDetailPage({
         <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
           <h2 className="text-sm font-medium text-text">{UI.review.title}</h2>
           <p className="mt-1 max-w-prose text-sm text-text-muted">{UI.review.body}</p>
-          <p className="mt-1 text-xs text-warn">{UI.review.onlyOnce}</p>
+          {/* The "once only" warning lives in the confirmation panel, not here:
+              saying it twice on one screen makes the second one read as boilerplate. */}
           <div className="mt-5">
             <ReviewForm thesisId={t.id} />
           </div>

@@ -16,7 +16,7 @@ export function LoginForm() {
   const [state, formAction, isPending] = useActionState(authenticate, initialState);
 
   return (
-    <form action={formAction} method="post" className="flex flex-col gap-4">
+    <form action={formAction} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="email"

@@ -117,6 +117,14 @@ function scan(files: Source[]): string[] {
         violations.push(`${file.path} imports supabase-js directly — use @/lib/db/*`);
       }
     }
+
+    // 6. No direct Postgres connection in the app. `pg` exists so the e2e seed
+    //    helper can write backdated rows as the table owner; that capability must
+    //    never be reachable from a request. The dependency is a devDependency
+    //    (asserted below), and this keeps it out of `src/` as well.
+    if (/^\s*import\s+(?!type\b)[^;]*from\s+['"]pg['"]/m.test(file.source)) {
+      violations.push(`${file.path} opens a Postgres connection — that belongs in tests/`);
+    }
   }
 
   return violations;
@@ -202,5 +210,28 @@ describe('write boundary', () => {
       },
     ]);
     expect(violations.join('\n')).toContain('use @/lib/db/*');
+  });
+
+  it('rejects a Postgres connection anywhere in the app', () => {
+    const violations = scan([
+      {
+        path: 'src/lib/db/seed.ts',
+        source: "import { Client } from 'pg';\nconst client = new Client();",
+      },
+    ]);
+    expect(violations.join('\n')).toContain('belongs in tests/');
+  });
+
+  it('keeps the driver used by the seed helper out of runtime dependencies', () => {
+    // The seed helper bypasses RLS by connecting as the table owner. That is
+    // only safe because it is a test: `pg` must not be installed for production,
+    // so a deployed build cannot require it even by accident.
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+
+    expect(pkg.dependencies?.pg).toBeUndefined();
+    expect(pkg.devDependencies?.pg).toBeDefined();
   });
 });

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -7,50 +6,16 @@ import { expect } from 'vitest';
 import type { Result } from '@/lib/db/errors';
 import type { Database } from '@/lib/db/types';
 
+import { localEnv } from '../support/local-env';
+
 /**
  * Integration helpers. Nothing here mocks the database: these tests talk to the
  * real local stack over HTTP through PostgREST, with a real JWT, so RLS and the
  * SECURITY DEFINER functions behave exactly as they do in production.
  *
- * Credentials are read from `supabase status` rather than from `.env`, so the
- * suite cannot drift from the running stack and needs no secrets in CI.
+ * Credentials come from `tests/support/local-env.ts`, which reads the running
+ * stack — shared with the e2e seed helper so there is one parser, not two.
  */
-
-interface LocalEnv {
-  url: string;
-  anonKey: string;
-  jwtSecret: string;
-}
-
-let cachedEnv: LocalEnv | null = null;
-
-export function localEnv(): LocalEnv {
-  if (cachedEnv) return cachedEnv;
-
-  let output: string;
-  try {
-    output = execFileSync('npx', ['supabase', 'status', '-o', 'env'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      shell: process.platform === 'win32',
-    });
-  } catch {
-    throw new Error(
-      'Could not read `supabase status`. Is the local stack running? `npx supabase start`.',
-    );
-  }
-
-  const url = /^API_URL="(.+)"$/m.exec(output)?.[1];
-  const anonKey = /^ANON_KEY="(.+)"$/m.exec(output)?.[1];
-  const jwtSecret = /^JWT_SECRET="(.+)"$/m.exec(output)?.[1];
-
-  if (!url || !anonKey || !jwtSecret) {
-    throw new Error('supabase status -o env did not expose API_URL, ANON_KEY and JWT_SECRET');
-  }
-
-  cachedEnv = { url, anonKey, jwtSecret };
-  return cachedEnv;
-}
 
 export type TestClient = SupabaseClient<Database>;
 

@@ -17,6 +17,18 @@ import { SubmitButton } from './submit-button';
  *
  * Two steps rather than one button, because settlement closes the record for
  * good: no more updates, no changing your mind, no correcting a mis-click.
+ *
+ * **Early settlement gets a third step.** Nothing in the database stops a thesis
+ * being settled before its resolve date, and the product does not forbid it
+ * either — but a proposition judged before the moment that was supposed to decide
+ * it is a different kind of evidence, so it is marked on the record and the note
+ * becomes mandatory. The extra step exists so that cannot happen by reflex: the
+ * first screen asks what the verdict is, the second reads it back, and only the
+ * third says "this is early, and here is how many days you are jumping".
+ *
+ * `daysLeft` is computed on the server. The browser's clock is not authoritative
+ * for a rule about the record's own date, and a client-side countdown would
+ * differ from the marker the record gets afterwards.
  */
 
 const initialState: FormState = {};
@@ -24,34 +36,67 @@ const initialState: FormState = {};
 const inputClass =
   'w-full rounded-[var(--radius-input)] border border-border bg-surface px-3 py-2 text-sm text-text outline-none placeholder:text-text-faint focus:border-accent';
 
-export function ResolveForm({ thesisId }: { thesisId: string }) {
+const secondaryButton =
+  'rounded-[var(--radius-input)] border border-border px-4 py-2 text-sm text-text-muted hover:border-border-strong hover:text-text disabled:opacity-50';
+
+export function ResolveForm({
+  thesisId,
+  daysLeft,
+  resolveOn,
+}: {
+  thesisId: string;
+  /** Whole calendar days until the resolve date. `0` means settling now is on time. */
+  daysLeft: number;
+  /** Formatted on the server, so the copy cannot disagree with the calendar. */
+  resolveOn: string;
+}) {
   const [state, formAction, isPending] = useActionState(resolveThesisAction, initialState);
-  const [step, setStep] = useState<'edit' | 'confirm'>('edit');
+  const [step, setStep] = useState<'edit' | 'confirm' | 'early'>('edit');
   const [outcome, setOutcome] = useState<'' | 'true' | 'false'>('');
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
-  const [fieldError, setFieldError] = useState<string | null>(null);
+  /**
+   * Two messages, not one. They belong to different controls, and a single slot
+   * put "the note is required" under the radio group — pointing the reader at
+   * the field they had already filled in.
+   */
+  const [outcomeError, setOutcomeError] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
 
-  const ids = { true: useId(), false: useId(), price: useId(), note: useId() };
+  const ids = { true: useId(), false: useId(), price: useId(), note: useId(), noteError: useId() };
 
+  const early = daysLeft > 0;
   const verdict = outcome === 'true' ? UI.detail.outcomeTrue : UI.detail.outcomeFalse;
 
   function goToConfirm() {
     if (outcome === '') {
-      setFieldError(VALIDATION.outcomeRequired);
+      setOutcomeError(VALIDATION.outcomeRequired);
+      setNoteError(null);
       return;
     }
-    setFieldError(null);
+
+    // Checked here for a fast, in-place message; checked again in the server
+    // action, which is where the rule actually holds.
+    if (early && note.trim().length === 0) {
+      setNoteError(VALIDATION.earlyNoteRequired);
+      setOutcomeError(null);
+      return;
+    }
+
+    setOutcomeError(null);
+    setNoteError(null);
     setStep('confirm');
   }
 
-  if (step === 'confirm') {
+  if (step === 'confirm' || step === 'early') {
+    const isEarlyStep = step === 'early';
+
     return (
-      <form action={formAction} method="post" className="flex flex-col gap-4">
+      <form action={formAction} className="flex flex-col gap-4">
         <ConfirmPanel
-          title={UI.outcome.resolveStep2}
-          body={UI.outcome.resolveConfirmBody}
-          warning={UI.outcome.resolveWarning}
+          title={isEarlyStep ? UI.outcome.earlyTitle : UI.outcome.resolveStep2}
+          body={isEarlyStep ? UI.outcome.earlyBody(resolveOn, daysLeft) : UI.outcome.resolveConfirmBody}
+          warning={isEarlyStep ? UI.outcome.earlyWarning : UI.outcome.resolveWarning}
           rows={[
             { label: UI.outcome.resolveTitle, value: <span className="text-text">{verdict}</span> },
             { label: UI.outcome.resolutionPrice, value: price.trim() || UI.freeze.empty },
@@ -70,20 +115,38 @@ export function ResolveForm({ thesisId }: { thesisId: string }) {
         {state.error ? (
           <p role="alert" className="text-sm text-incorrect">
             {state.error}
+            {state.fieldErrors?.note ? <span className="block">{state.fieldErrors.note}</span> : null}
           </p>
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <SubmitButton
-            label={UI.outcome.resolveFinal}
-            pendingLabel={UI.form.submitting}
-            isPending={isPending}
-          />
+          {isEarlyStep ? (
+            <SubmitButton
+              label={UI.outcome.earlyFinal}
+              pendingLabel={UI.form.submitting}
+              isPending={isPending}
+            />
+          ) : early ? (
+            <button
+              type="button"
+              onClick={() => setStep('early')}
+              className="rounded-[var(--radius-input)] border border-accent-dim bg-surface px-4 py-2 text-sm text-text hover:border-accent"
+            >
+              {UI.outcome.earlyStep}
+            </button>
+          ) : (
+            <SubmitButton
+              label={UI.outcome.resolveFinal}
+              pendingLabel={UI.form.submitting}
+              isPending={isPending}
+            />
+          )}
+
           <button
             type="button"
             disabled={isPending}
-            onClick={() => setStep('edit')}
-            className="rounded-[var(--radius-input)] border border-border px-4 py-2 text-sm text-text-muted hover:border-border-strong hover:text-text disabled:opacity-50"
+            onClick={() => setStep(isEarlyStep ? 'confirm' : 'edit')}
+            className={secondaryButton}
           >
             {UI.form.back}
           </button>
@@ -126,7 +189,10 @@ export function ResolveForm({ thesisId }: { thesisId: string }) {
                 name="outcomeChoice"
                 value={option.value}
                 checked={outcome === option.value}
-                onChange={() => setOutcome(option.value)}
+                onChange={() => {
+                  setOutcome(option.value);
+                  setOutcomeError(null);
+                }}
                 className="accent-accent"
               />
               {option.label}
@@ -134,9 +200,9 @@ export function ResolveForm({ thesisId }: { thesisId: string }) {
           ))}
         </div>
 
-        {fieldError ? (
+        {outcomeError ? (
           <p role="alert" className="text-xs text-incorrect">
-            {fieldError}
+            {outcomeError}
           </p>
         ) : null}
       </fieldset>
@@ -165,18 +231,38 @@ export function ResolveForm({ thesisId }: { thesisId: string }) {
             htmlFor={ids.note}
             className="text-[11px] font-medium uppercase tracking-[0.14em] text-text-faint"
           >
-            {UI.outcome.note}（{UI.form.optional}）
+            {UI.outcome.note}
+            {early ? '' : `（${UI.form.optional}）`}
           </label>
           <input
             id={ids.note}
             className={inputClass}
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            aria-invalid={noteError !== null}
+            aria-describedby={noteError === null ? undefined : ids.noteError}
+            onChange={(event) => {
+              setNote(event.target.value);
+              if (noteError !== null) setNoteError(null);
+            }}
           />
+          {noteError !== null ? (
+            <p id={ids.noteError} role="alert" className="text-xs text-incorrect">
+              {noteError}
+            </p>
+          ) : early ? (
+            <p className="text-xs text-text-faint">{UI.outcome.earlyNoteHint}</p>
+          ) : null}
         </div>
       </div>
 
       <div>
+        {/*
+          Always the neutral label. Reaching the confirmation screen is not yet a
+          decision to settle early — that word belongs on the screen after this
+          one, where the cost of jumping the date is stated. Putting it here made
+          the first step look like a commitment to a path the reader had not been
+          asked about.
+        */}
         <SubmitButton
           label={UI.outcome.resolveSubmit}
           pendingLabel={UI.form.submitting}

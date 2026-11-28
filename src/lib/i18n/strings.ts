@@ -82,6 +82,19 @@ export const SIDE_LABELS: Readonly<Record<string, string>> = {
   cover: '平空',
 };
 
+/**
+ * A verdict, as a glyph plus words.
+ *
+ * The glyph is `aria-hidden` wherever it is rendered: the words already say it,
+ * and a screen reader announcing "check mark 命题为真" is noise. Neither the glyph
+ * nor the text is coloured — a verdict is a fact about the world, not a gain or a
+ * loss, and in a Chinese finance UI a green tick reads as 跌 to half the audience.
+ */
+export const OUTCOME_GLYPH: Readonly<Record<'true' | 'false', string>> = {
+  true: '✓',
+  false: '✗',
+};
+
 export const VALIDATION = {
   required: (label: string) => `${label}不能为空。`,
   probabilityRange: '概率必须是 1 到 99 之间的整数。',
@@ -94,6 +107,7 @@ export const VALIDATION = {
   quantityPositive: '数量必须大于 0。',
   sideInvalid: '方向只能是买入、卖出、做空或平空。',
   tradedAtMissing: '请选择成交时间。',
+  earlyNoteRequired: '提前结算必须在备注里写清楚为什么现在结算。',
 } as const;
 
 export const CLAIM_GUIDANCE = {
@@ -209,6 +223,9 @@ export const UI = {
     outcome: '结算结果',
     outcomeTrue: '命题为真',
     outcomeFalse: '命题为假',
+    settlementTiming: '结算时机',
+    /** Only rendered when the settlement happened before the resolve date. */
+    earlyBy: (days: number) => `提前 ${days} 天结算`,
     timeline: '事件时间线',
     noEvents: '暂无事件。',
     frozenNotice: '这条记录已冻结，不能修改或删除。下面只能追加。',
@@ -235,6 +252,19 @@ export const UI = {
     resolveSubmit: '下一步：确认结算',
     resolveFinal: '确认结算，不可撤销',
     resolveWarning: '结算不可撤销。写完就没有回头路，也不能再追加更新。',
+    /**
+     * Early settlement: settling before the resolve date. Nothing in the database
+     * forbids it, but it changes what the number means — the proposition was
+     * judged before the moment that was supposed to decide it — so it gets its
+     * own step, a required note, and a permanent mark on the record.
+     */
+    earlyStep: '下一步：确认提前结算',
+    earlyTitle: '提前结算',
+    earlyBody: (resolveOn: string, days: number) =>
+      `结算日是 ${resolveOn}，还没到，还有 ${days} 天。现在结算会记为「提前 ${days} 天结算」，写进记录，并计入准确率统计。`,
+    earlyWarning: '提前结算不可撤销，且这条记录会永久标注提前的天数。',
+    earlyFinal: '确认提前结算，不可撤销',
+    earlyNoteHint: '必填。写清楚是什么让你提前下结论 —— 这条备注是日后复盘时唯一能还原当时判断的依据。',
     trueLabel: '命题为真',
     falseLabel: '命题为假',
     resolutionPrice: '结算价',
@@ -242,6 +272,8 @@ export const UI = {
     cancelTitle: '取消',
     cancelBody: '判断已经失效、或条件不再成立时使用。取消不等于结算，不进入准确率统计。',
     cancelReason: '取消原因',
+    cancelReasonHint:
+      '必填。取消不计入准确率统计，但这条原因会永久留在记录里 —— 分析页会显示取消的数量和占比。',
     cancelStep2: '确认取消',
     cancelConfirmBody: '取消会写入一条永久的取消事件，之后不能再结算，也不能追加更新。',
     cancelSubmit: '下一步：确认取消',
@@ -297,9 +329,108 @@ export const UI = {
     label: '按状态筛选',
     all: '全部',
     overdueBanner: (count: number) => `有 ${count} 条观点已到期但还没结算。`,
-    overdueTag: '已到期 · 待结算',
+    overdueTag: '已到期',
     emptyForFilter: '这个状态下没有观点。',
     clear: '清除筛选',
+  },
+  /**
+   * Analysis copy.
+   *
+   * Written to state facts and refuse conclusions. Nothing here says "you are
+   * overconfident": a page that turns four predictions into a verdict about the
+   * reader is worse than a page that shows n and stops. The two sample thresholds
+   * are named in the copy because a reader is entitled to know why the numbers
+   * are being qualified.
+   */
+  analysis: {
+    title: '分析',
+    body: '只读你自己的记录。已结算的观点进入准确率统计，取消的和还没结算的都不进入。',
+
+    emptyTitle: '还没有可分析的数据',
+    emptyBody:
+      '分析建立在已结算的观点上：没有判定真假的记录，就没有可以对照的概率。写一条预测，等它到期结算，这里才会有数字。',
+    emptyAction: '新建观点',
+
+    openOnlyTitle: (open: number) => `已结算 0 条，还有 ${open} 条没结果`,
+    openOnlyBody:
+      '准确率只统计已经有结果的观点。开着的和取消的都不进入打分 —— 否则「还没输」会让分数看起来更好。',
+
+    insufficientTitle: (n: number, threshold: number) =>
+      `已结算 ${n} 条，低于 ${threshold} 条`,
+    insufficientBody: (threshold: number) =>
+      `${threshold} 条以下，一个结果就能让 Brier 分数变动超过不同预测水平之间的真实差距。下面的数字照常列出，但不作为结论；校准表里每一桶都单独标了 n。`,
+
+    activity: {
+      title: '记录构成',
+      body: '这四个数字要一起看：准确率的分母只是「已结算」，所以取消的数量本身就说明了些什么。',
+      settled: '已结算',
+      early: '其中提前结算',
+      cancelled: '取消',
+      overdue: '到期未结算',
+      active: '进行中',
+      total: (n: number) => `共 ${n} 条记录`,
+      earlyNote: '提前结算是已结算的子集，不额外计入分母。',
+      cancelledNote: '取消不计入准确率。取消的数量和占比列在这里，是因为它是最方便用来回避坏结果的操作。',
+      shareOfTotal: '占全部记录',
+    },
+
+    brier: {
+      title: 'Brier 分数',
+      body: '每个已结算观点取 (概率 − 结果)² 再求平均，概率用冻结那一刻的值。越低越准，0 是完美。',
+      primary: '按初始概率',
+      secondary: '按最新概率',
+      secondaryTag: '次要指标',
+      secondaryNote: (updated: number, n: number) =>
+        `口径与上面不同：${n} 条里有 ${updated} 条改过概率，其余的两项分数完全一样。改概率是在知道更多信息之后做的，所以这个数字不能和主分数直接比较。`,
+      baseline: '50% 基准',
+      baselineNote: '永远说 50% 的分数。高于它，说明概率没有带来信息。',
+      deltaBetter: (value: string) => `比基准低 ${value}`,
+      deltaWorse: (value: string) => `比基准高 ${value}`,
+      deltaSame: '与基准相同',
+    },
+
+    calibration: {
+      title: '校准',
+      body: '按冻结时的概率分桶，比较「你说多少」和「实际发生了多少」。这里只列事实，不对你的判断倾向下评语。',
+      bucket: '概率区间',
+      n: 'n',
+      predicted: '平均预测',
+      observed: '实际发生',
+      gap: '差',
+      weak: '样本不足',
+      weakNote: (threshold: number) =>
+        `n 不到 ${threshold} 的区间标为「样本不足」，不给趋势判断，也不连成曲线。`,
+      noData: '—',
+    },
+
+    regret: {
+      title: '后悔值',
+      body: '五个维度分开平均。「不适用」不计入，所以每个维度各有自己的 n，不能互相比较。',
+      dimension: '维度',
+      mean: '平均',
+      n: 'n',
+      none: '还没有任何维度被打分。',
+    },
+
+    market: {
+      title: '按市场',
+      body: '每个市场各自的 n 和 Brier 分数。n 小的分组不要单独解读。',
+      market: '市场',
+    },
+
+    period: {
+      title: '按周期',
+      body: '按提交月份分组。看的是「同一个我，在不同时期」的水平，不是市场变了多少。',
+      month: '月份',
+    },
+
+    trades: {
+      title: '交易',
+      body: '只统计笔数，不算盈亏：简版流水没有仓位成本基准，任何盈亏数字都会是编出来的。',
+      total: '成交笔数',
+      linked: '已关联观点',
+      unlinked: '未关联',
+    },
   },
 } as const;
 

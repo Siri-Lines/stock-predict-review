@@ -56,7 +56,7 @@ export function ReviewForm({ thesisId }: { thesisId: string }) {
 
   if (step === 'confirm') {
     return (
-      <form action={formAction} method="post" className="flex flex-col gap-4">
+      <form action={formAction} className="flex flex-col gap-4">
         <ConfirmPanel
           title={UI.review.confirmTitle}
           body={UI.review.confirmBody}

@@ -3,7 +3,7 @@
 import { useActionState, useId, useState } from 'react';
 
 import { cancelThesisAction, type FormState } from '@/lib/actions/theses';
-import { UI } from '@/lib/i18n/strings';
+import { UI, VALIDATION } from '@/lib/i18n/strings';
 
 import { ConfirmPanel } from './confirm-panel';
 import { SubmitButton } from './submit-button';
@@ -15,6 +15,11 @@ import { SubmitButton } from './submit-button';
  * accuracy statistics — it is a record that the prediction stopped being a
  * prediction, which is worth keeping precisely because it would otherwise be
  * tempting to quietly delete it.
+ *
+ * That exemption is also an incentive, which is why the reason is mandatory:
+ * the one action that can remove a prediction from the accuracy numbers now
+ * always leaves a written justification behind it. The form says so plainly
+ * rather than pretending the field is housekeeping.
  */
 
 const initialState: FormState = {};
@@ -23,11 +28,21 @@ export function CancelForm({ thesisId }: { thesisId: string }) {
   const [state, formAction, isPending] = useActionState(cancelThesisAction, initialState);
   const [step, setStep] = useState<'edit' | 'confirm'>('edit');
   const [reason, setReason] = useState('');
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const id = useId();
+
+  function goToConfirm() {
+    if (reason.trim().length === 0) {
+      setFieldError(VALIDATION.required(UI.outcome.cancelReason));
+      return;
+    }
+    setFieldError(null);
+    setStep('confirm');
+  }
 
   if (step === 'confirm') {
     return (
-      <form action={formAction} method="post" className="flex flex-col gap-4">
+      <form action={formAction} className="flex flex-col gap-4">
         <ConfirmPanel
           title={UI.outcome.cancelStep2}
           body={UI.outcome.cancelConfirmBody}
@@ -35,7 +50,7 @@ export function CancelForm({ thesisId }: { thesisId: string }) {
           rows={[
             {
               label: UI.outcome.cancelReason,
-              value: <span className="whitespace-pre-wrap">{reason.trim() || UI.freeze.empty}</span>,
+              value: <span className="whitespace-pre-wrap">{reason}</span>,
             },
           ]}
         />
@@ -46,6 +61,9 @@ export function CancelForm({ thesisId }: { thesisId: string }) {
         {state.error ? (
           <p role="alert" className="text-sm text-incorrect">
             {state.error}
+            {state.fieldErrors?.reason ? (
+              <span className="block">{state.fieldErrors.reason}</span>
+            ) : null}
           </p>
         ) : null}
 
@@ -74,7 +92,7 @@ export function CancelForm({ thesisId }: { thesisId: string }) {
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        setStep('confirm');
+        goToConfirm();
       }}
     >
       <p className="text-sm text-text-muted">{UI.outcome.cancelBody}</p>
@@ -84,14 +102,21 @@ export function CancelForm({ thesisId }: { thesisId: string }) {
           htmlFor={id}
           className="text-[11px] font-medium uppercase tracking-[0.14em] text-text-faint"
         >
-          {UI.outcome.cancelReason}（{UI.form.optional}）
+          {UI.outcome.cancelReason}
         </label>
         <textarea
           id={id}
+          required
           className="min-h-20 w-full rounded-[var(--radius-input)] border border-border bg-surface px-3 py-2 text-sm text-text outline-none placeholder:text-text-faint focus:border-accent"
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
+        <p className="text-xs text-text-faint">{UI.outcome.cancelReasonHint}</p>
+        {fieldError ? (
+          <p role="alert" className="text-xs text-incorrect">
+            {fieldError}
+          </p>
+        ) : null}
       </div>
 
       <div>

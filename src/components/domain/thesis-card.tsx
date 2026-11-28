@@ -2,7 +2,7 @@ import Link from 'next/link';
 
 import type { ThesisSummary } from '@/lib/db/queries';
 import { daysUntil, formatDate, formatProbability } from '@/lib/format';
-import { MARKET_LABELS, STATUS_LABELS, UI } from '@/lib/i18n/strings';
+import { MARKET_LABELS, UI } from '@/lib/i18n/strings';
 
 import { StatusBadge } from './status-badge';
 
@@ -67,7 +67,10 @@ export function ThesisCard({ thesis }: { thesis: ThesisSummary }) {
             {!open
               ? null
               : overdue
-                ? `${STATUS_LABELS[thesis.status]} · 已过期 ${Math.abs(remaining)} 天`
+                ? // The badge beside this line already says 待结算; repeating the
+                  // status here said the same word twice in a row. What the reader
+                  // cannot get anywhere else is how late it is.
+                  `已过期 ${Math.abs(remaining)} 天`
                 : `还有 ${remaining} 天`}
           </span>
         </div>

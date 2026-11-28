@@ -79,7 +79,7 @@ export function TradeForm({ theses }: { theses: ThesisOption[] }) {
   const fieldErrors = state.fieldErrors ?? {};
 
   return (
-    <form action={formAction} method="post" className="flex flex-col gap-5">
+    <form action={formAction} className="flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={ids.assetSymbol}>{FIELD_LABELS.assetSymbol}</Label>
