@@ -103,6 +103,25 @@ const FOUR: ThesisSample[] = [
   }),
 ];
 
+/**
+ * Three settled theses, worked out by hand — the smallest fixture that has one
+ * of each kind of miss (a certain-but-wrong call dominates, a near-certain right
+ * call barely counts).
+ *
+ *   #  p_initial  o    (p/100 − o)²
+ *   1     70      1    (0.70 − 1)² = 0.0900
+ *   2     60      0    (0.60 − 0)² = 0.3600
+ *   3     80      1    (0.80 − 1)² = 0.0400
+ *                      ─────────────────────
+ *                      Σ = 0.4900    n = 3
+ *                      mean = 0.4900 / 3 = 0.16333…
+ */
+const THREE: ThesisSample[] = [
+  sample({ market: 'US', initialProbability: 70, currentProbability: 70, outcome: true }),
+  sample({ market: 'US', initialProbability: 60, currentProbability: 60, outcome: false }),
+  sample({ market: 'CN', initialProbability: 80, currentProbability: 80, outcome: true }),
+];
+
 describe('brierScore', () => {
   it('scores the frozen probability as a mean squared error', () => {
     // (0.04 + 0.36 + 0.01 + 0.09) / 4 = 0.5 / 4 = 0.125
@@ -112,6 +131,21 @@ describe('brierScore', () => {
     // exactly 0.5 in binary floating point, and a statistics test that fails on
     // the last bit would be testing the wrong thing.
     expect(score.value).toBeCloseTo(0.125, 12);
+  });
+
+  it('scores the hand-worked three-thesis example at 0.1633', () => {
+    // (0.09 + 0.36 + 0.04) / 3 = 0.49 / 3 = 0.16333…
+    const score = brierScore(THREE);
+    expect(score.n).toBe(3);
+    expect(score.value).toBeCloseTo(0.1633, 4);
+
+    // The same claim without the rounding, so the fixture cannot drift away from
+    // the working above: 0.09 + 0.36 + 0.04 is exactly 0.49.
+    expect(score.value! * 3).toBeCloseTo(0.49, 12);
+
+    // 0.1633 < 0.25, so this journal beat always saying 50% — by arithmetic that
+    // fits on one line.
+    expect(score.value!).toBeLessThan(BRIER_BASELINE);
   });
 
   it('scores the revised probability separately, never as part of the headline', () => {
