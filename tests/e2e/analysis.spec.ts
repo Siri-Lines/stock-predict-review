@@ -56,6 +56,14 @@ test('says nothing it cannot carry, and changes its claim at 20', async ({ page 
   // The numbers are still there — hiding them would be the other failure.
   await expect(page.getByText('n = 3')).toHaveCount(2);
 
+  // The baseline is on the page, not just in the constant: a Brier score without
+  // the number that always saying 50% would score is unreadable.
+  await expect(page.getByText('50% 基准 0.250')).toBeVisible();
+
+  // A bucket under five is labelled, and labelled exactly once — the note under
+  // the table explains the rule, and must not be mistaken for the tag itself.
+  await expect(page.getByText('样本不足', { exact: true })).toHaveCount(1);
+
   // 3 of 4 settled, 1 of 4 cancelled. Both shares are on the page, so a
   // journal that has been quietly emptying itself shows it.
   await expect(page.getByText('75%')).toBeVisible();
