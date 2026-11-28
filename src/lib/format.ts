@@ -51,3 +51,32 @@ export function daysUntil(iso: string, now: Date = new Date()): number {
   target.setHours(0, 0, 0, 0);
   return Math.round((target.getTime() - start.getTime()) / 86_400_000);
 }
+
+/**
+ * A Brier score: three decimals, fixed.
+ *
+ * `toFixed` rather than `Intl.NumberFormat`: these are rendered on the server,
+ * and a locale-dependent decimal separator would differ between the server's
+ * locale and the browser's, producing a hydration mismatch — the same reason
+ * `formatDate` avoids `toLocaleDateString`.
+ */
+export function formatScore(value: number | null): string {
+  return value === null ? '—' : value.toFixed(3);
+}
+
+/** A fraction as a whole percentage. `null` renders as an em dash, not as 0%. */
+export function formatShare(value: number | null): string {
+  return value === null ? '—' : `${Math.round(value * 100)}%`;
+}
+
+/** A mean on a 0–10 or 0–100 scale, one decimal. */
+export function formatAverage(value: number | null, digits = 1): string {
+  return value === null ? '—' : value.toFixed(digits);
+}
+
+/** A signed difference, so a reader never has to infer the direction. */
+export function formatDelta(value: number, digits = 1): string {
+  const fixed = Math.abs(value).toFixed(digits);
+  if (value === 0) return '0';
+  return `${value > 0 ? '+' : '−'}${fixed}`;
+}

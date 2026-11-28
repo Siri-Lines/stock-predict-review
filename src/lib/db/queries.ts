@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { RegretField, ThesisStatus } from '@/lib/domain/limits';
 import { REGRET_COLUMNS, REGRET_FIELDS } from '@/lib/domain/limits';
+import type { ThesisSample } from '@/lib/stats/types';
 
 import { toDomainError, type Result } from './errors';
 import type { Database, Json } from './types';
@@ -399,4 +400,108 @@ export async function listThesisTrades(db: Db, thesisId: string): Promise<Result
     ok: true,
     data: (data as TradeRow[]).map((row) => toTrade(row, [thesisId])),
   };
+}
+
+/**
+ * Every thesis the reader owns, in the shape the statistics take.
+ *
+ * One query for the whole journal, not one per market or per month: the grouping
+ * and the bucketing are pure functions in `src/lib/stats`, and doing them in SQL
+ * would create a second definition of the same arithmetic — the one thing that
+ * must not drift between the page and its tests.
+ *
+ * `ThesisSample` is a type owned by the statistics module. Importing it here
+ * rather than declaring a twin keeps the mapping honest: if a field is added to
+ * the analysis it has to be added to this query too.
+ */
+export async function listThesisSamples(db: Db): Promise<Result<ThesisSample[]>> {
+  const { data, error } = await db
+    .from('thesis_current')
+    .select(`${SUMMARY_COLUMNS}, outcome, resolved_at`)
+    .order('submitted_at', { ascending: true });
+
+  if (error) return { ok: false, error: toDomainError(error) };
+
+  const rows = data as Array<
+    SummaryRow & { outcome: boolean | null; resolved_at: string | null }
+  >;
+
+  return {
+    ok: true,
+    data: rows.map((row) => {
+      const summary = toSummary(row);
+      return {
+        market: summary.market,
+        submittedAt: summary.submittedAt,
+        resolveAt: summary.resolveAt,
+        resolvedAt: row.resolved_at,
+        initialProbability: summary.initialProbability,
+        currentProbability: summary.currentProbability,
+        outcome: row.outcome,
+        status: summary.status,
+      };
+    }),
+  };
+}
+
+/**
+ * The five regret dimensions for every review the reader has written.
+ *
+ * Returned already flattened to the module's field names, with null preserved:
+ * "not applicable" and 0 are different answers and the average must not see them
+ * as the same thing.
+ */
+export async function listReviewScores(
+  db: Db,
+): Promise<Result<Array<Partial<Record<RegretField, number | null>>>>> {
+  /**
+   * The column list is literal, not joined from `REGRET_COLUMNS`: the Supabase
+   * client infers the row type from the literal string, and a computed one erases
+   * it — the response comes back typed as an error union instead of rows.
+   */
+  const { data, error } = await db
+    .from('reviews')
+    .select('thesis_regret, timing_regret, position_regret, execution_regret, opportunity_regret');
+
+  if (error) return { ok: false, error: toDomainError(error) };
+
+  // Treated as a dictionary so the field→column mapping stays in `limits.ts`
+  // only, rather than being restated as five hand-written assignments here.
+  const rows = data as unknown as Array<Record<string, unknown>>;
+
+  return {
+    ok: true,
+    data: rows.map((row) => {
+      const scores: Partial<Record<RegretField, number | null>> = {};
+      for (const field of REGRET_FIELDS) {
+        const value = row[REGRET_COLUMNS[field]];
+        scores[field] = typeof value === 'number' ? value : null;
+      }
+      return scores;
+    }),
+  };
+}
+
+export interface TradeCounts {
+  total: number;
+  linked: number;
+}
+
+/**
+ * How many fills exist, and how many of them are attached to a thesis.
+ *
+ * Counts only, deliberately. Two `head: true` queries rather than fetching rows
+ * to measure them: the analysis page never needs the fills themselves, and a
+ * count that cannot drift from the rows is cheaper than the rows.
+ */
+export async function countTrades(db: Db): Promise<Result<TradeCounts>> {
+  const [all, links] = await Promise.all([
+    db.from('trades').select('id', { count: 'exact', head: true }),
+    db.from('thesis_trades').select('trade_id', { count: 'exact', head: true }),
+  ]);
+
+  if (all.error) return { ok: false, error: toDomainError(all.error) };
+  if (links.error) return { ok: false, error: toDomainError(links.error) };
+
+  return { ok: true, data: { total: all.count ?? 0, linked: links.count ?? 0 } };
 }

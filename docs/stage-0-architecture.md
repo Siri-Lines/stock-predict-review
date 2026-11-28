@@ -481,7 +481,7 @@ tests/integration/trades.test.ts      RLS, the compensation, and null ≠ 0
 tests/e2e/trades.spec.ts              linked and unlinked fills
 ```
 
-Four things that only surfaced by building it:
+Five things that only surfaced by building it:
 
 1. **"Not applicable" and zero are different values, and the default decides
    which one gets recorded.** `reviews.*_regret` is nullable precisely so that
@@ -518,9 +518,116 @@ Four things that only surfaced by building it:
    deletable — the same failure on a frozen table would have to be prevented
    rather than undone, which is exactly why theses do not work this way.
 
+5. **A derived display value has to be gated on the derived status, not on the
+   clock.** The list row computed "还有 N 天" from `resolve_at` alone, so a thesis
+   settled before its resolve date showed a countdown beside an 已复盘 badge.
+   Nothing stops settling early, so this was reachable in ordinary use and
+   visible in the first screenshot taken of the filtered list. The fix is one
+   line, but the mistake is the interesting part: §1 establishes that current
+   state is derived, and the card then derived a value from the raw timestamp as
+   if the lifecycle did not exist. Time only means something relative to a
+   status.
+
 `(app)` is a route group rather than a path segment: the URLs stay `/theses` and
 `/trades`, the guard is written once, and `/login` sits outside the group so the
 redirect loop is structurally impossible rather than merely avoided.
 
 Deliberately not in Stage 3: accuracy and calibration statistics, exports,
 demo mode (Stage 5), and any animation.
+
+## 10. Stage 4 — the analysis page
+
+The journal starts reporting on itself: calibration, Brier score, regret by
+dimension, and the composition of the record.
+
+```
+src/lib/stats/types.ts              the input shape and the four thresholds
+src/lib/stats/metrics.ts            all arithmetic, pure, no IO and no clock
+src/app/(app)/analysis/page.tsx     the page: facts, each next to its own n
+src/app/(app)/analysis/loading.tsx
+src/lib/domain/settlement.ts        "early" as a calendar-day measure
+tests/unit/stats.test.ts            27 assertions, each with its arithmetic
+tests/support/seed.ts               backdated rows, written as the table owner
+tests/support/local-env.ts          one reader for the stack's coordinates
+tests/e2e/overdue.spec.ts           the state the UI cannot otherwise reach
+tests/e2e/analysis.spec.ts          the sample threshold actually flipping
+```
+
+Seven things worth recording:
+
+1. **The arithmetic is TypeScript, not SQL.** Grouping in a query would mean the
+   unit tests and the page tested two implementations of the same formula, and
+   the one that runs would be the untested one. `metrics.ts` has no imports
+   outside `src/lib/domain`, takes plain objects, and returns `null` — never
+   `0` — where a quantity does not exist. The whole suite runs in 22 ms, so there
+   is no reason to skip it.
+
+2. **Two probabilities, two scores, one headline.** Only
+   `initial_probability` feeds the calibration buckets and the headline Brier
+   score. The revised probability gets its own score, its own label and the same
+   `n`, plus the count of theses that were revised at all — because for a thesis
+   never updated the two numbers are identical by construction, so the difference
+   between them is carried entirely by the few that were. Presenting "your
+   revised probabilities scored better" as the headline would be a score you can
+   improve by revising a thesis you are about to get wrong.
+
+3. **A small sample changes the copy, never the data.** Below twenty settled
+   theses the page still shows every number with its `n`, and says in the same
+   breath that they are not evidence. The alternative — hiding the panel — hides
+   exactly the case worth seeing: `0 已结算 / 12 已取消` is the most informative
+   sentence the page can print, and a suppressed panel would print nothing.
+
+4. **Early settlement is derived, and it is a subset.** Nothing in the database
+   compares `resolved_at` with `resolve_at`, so "early" is computed — in whole
+   calendar days, not elapsed hours, because someone settling the night before a
+   midnight deadline is early by a day and not by four hours. It is also a
+   *subset* of settled, so the four numbers the page shows do not sum to the
+   total; the page labels it 其中 and the test pins both facts.
+
+5. **A verdict is not a signal.** Stage 3 coloured 命题为真 green and 命题为假
+   red. That is wrong twice: a verdict is a fact about the world rather than a
+   gain or a loss, and in a Chinese finance UI green reads as 跌 — so a claim
+   that came true looked like a loss. It is now `✓`/`✗` plus words in the
+   ordinary text colour, with the glyph hidden from assistive technology because
+   the words already carry it.
+
+6. **A test helper that writes as the owner, and cannot leak.** Two states were
+   unreachable and therefore untested: `pending_resolution` (needs a resolve date
+   in the past, which the product forbids) and any sample large enough to cross
+   the twenty-thesis threshold. `tests/support/seed.ts` connects with `pg` as the
+   table owner, builds a `public.theses` composite, and lets `thesis_hash()`
+   compute the digest — the same function the write path uses, because a fixture
+   with a hand-built hash would fail `verify_thesis()` and the integrity screen
+   would then report the fixtures as tampered. It creates no schema object at
+   all: the work happens in a `DO` block over a session-scoped temp table. Two
+   assertions keep it out of the application — `src/` may not import `pg`, and
+   `pg` must be a devDependency — so the capability is not merely unused in
+   production, it is not installed there.
+
+7. **The escape hatch is now visible.** Cancelling removes a thesis from the
+   accuracy statistics, which makes it the one action with an incentive attached.
+   Requirement: a written reason. Mitigation: the analysis page shows the
+   cancelled count and its share next to the settled count. design-notes §8
+   records the reasoning and the two fixes that were rejected. The shares name
+   their denominator ("占全部记录 25%"): a bare 25% under 取消 can be read as a
+   quarter of the settled theses, and the difference is the whole point of the
+   number.
+
+8. **A fixture must be reachable through the real write path.** The seed helper
+   at first inserted the `reviews` row and stopped there, leaving
+   `thesis_current.status` at `resolved` — only the `reviewed` *event* moves it
+   to `reviewed`. Nothing failed, because nothing asked, which is how a fixture
+   starts disagreeing with production about its own state and quietly validates
+   a scenario the product cannot produce. It now writes the event as well. The
+   rule generalises: where state is derived from an append-only log, a fixture
+   that writes only the leaf table has built a different object than the one the
+   product builds.
+
+**What this page deliberately does not do.** No trend line through the
+calibration buckets: five points per decile is not a curve, and drawing one would
+assert a shape the sample cannot support. No verdict about the reader — the page
+prints "平均预测 55%，实际发生 60%" and stops. No P&L on trades, because the
+simplified log has no cost basis and any such number would be invented. No
+animation.
+
+Deliberately not in Stage 4: exports, sharing, demo mode (Stage 5).
