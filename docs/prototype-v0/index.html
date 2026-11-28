@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mirror — 判断力观测站</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#07080B;
+  --bg-1:#0C0E13;
+  --line:rgba(255,255,255,.065);
+  --line-2:rgba(255,255,255,.12);
+  --txt:#E6E8EC;
+  --txt-2:#8B929E;
+  --txt-3:#565C67;
+  --accent:#5EEAD4;
+  --up:#F0553F;
+  --down:#35C08A;
+  --warn:#E0A458;
+  --mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,'SF Mono',Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+html{scroll-behavior:smooth}
+body{
+  background:var(--bg);color:var(--txt);font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  overflow-x:hidden;line-height:1.6;
+}
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+  background-size:72px 72px;
+  -webkit-mask-image:radial-gradient(ellipse 110% 75% at 50% 0%,#000 25%,transparent 100%);
+  mask-image:radial-gradient(ellipse 110% 75% at 50% 0%,#000 25%,transparent 100%);
+}
+body::after{
+  content:'';position:fixed;top:-38%;left:50%;transform:translateX(-50%);
+  width:1400px;height:900px;z-index:0;pointer-events:none;
+  background:radial-gradient(ellipse at center,rgba(94,234,212,.05),transparent 62%);
+}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:'tnum' 1}
+
+header{
+  position:relative;z-index:3;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:26px 48px;border-bottom:1px solid var(--line);
+  backdrop-filter:blur(12px);
+}
+.brand{display:flex;align-items:baseline;gap:14px}
+.brand h1{
+  font-family:var(--mono);font-size:17px;font-weight:500;
+  letter-spacing:.34em;color:var(--txt);
+}
+.brand span{font-size:11px;color:var(--txt-3);letter-spacing:.08em}
+.hstatus{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--txt-2);font-family:var(--mono)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(94,234,212,.12);animation:pulse 2.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+main{position:relative;z-index:2;max-width:1180px;margin:0 auto;padding:0 48px 140px}
+
+.hero{
+  position:relative;
+  display:grid;grid-template-columns:1.15fr .85fr;gap:56px;align-items:center;
+  padding:84px 0 72px;
+}
+.hero-glow{position:absolute;inset:-20% -30%;z-index:-1;overflow:hidden;pointer-events:none}
+.hero-glow::before{
+  content:'';position:absolute;top:50%;left:50%;width:150%;height:150%;
+  transform:translate(-50%,-50%);
+  background:conic-gradient(from 0deg,transparent 0deg,rgba(94,234,212,.045) 18deg,transparent 42deg);
+  animation:spin 22s linear infinite;
+}
+@keyframes spin{
+  from{transform:translate(-50%,-50%) rotate(0deg)}
+  to{transform:translate(-50%,-50%) rotate(360deg)}
+}
+
+.eyebrow{
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;
+  color:var(--txt-3);text-transform:uppercase;margin-bottom:18px;
+}
+.hero-num{
+  font-family:var(--mono);font-size:clamp(60px,8.4vw,98px);font-weight:300;
+  letter-spacing:-.035em;line-height:1;color:var(--txt);
+  display:flex;align-items:flex-start;gap:6px;
+}
+.hero-num .dec{font-size:.42em;color:var(--txt-3);letter-spacing:0;margin-top:.5em}
+.hero-sub{margin-top:16px;font-size:13px;color:var(--txt-2);max-width:340px;line-height:1.75}
+.hero-sub b{color:var(--accent);font-weight:500}
+
+.metrics{display:flex;gap:0;margin-top:34px;border-top:1px solid var(--line);padding-top:22px}
+.metric{flex:1;padding-right:20px;border-right:1px solid var(--line)}
+.metric:last-child{border:none;padding-right:0;padding-left:20px}
+.metric:nth-child(2){padding-left:20px}
+.metric .k{font-size:10.5px;color:var(--txt-3);letter-spacing:.1em;margin-bottom:6px}
+.metric .v{font-family:var(--mono);font-size:21px;font-weight:400;letter-spacing:-.01em}
+.metric .v.neg{color:var(--up)}
+.metric .v.pos{color:var(--down)}
+
+.gauge-wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+.gauge-cap{font-size:11px;color:var(--txt-3);letter-spacing:.14em;font-family:var(--mono);text-transform:uppercase}
+#gauge{width:100%;max-width:300px;overflow:visible}
+.gauge-val{font-family:var(--mono);font-size:13px;color:var(--txt-2)}
+.gauge-val b{color:var(--txt);font-weight:500;font-size:15px}
+
+section{position:relative}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+.sec-head h2{font-size:15px;font-weight:500;letter-spacing:.02em}
+
+.panel{
+  background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,.006));
+  border:1px solid var(--line);border-radius:16px;padding:30px 32px;
+  position:relative;overflow:hidden;
+}
+.panel::after{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.035),transparent 45%);
+}
+
+.calib-panel{margin-bottom:72px;padding-bottom:18px}
+.legend{display:flex;gap:22px;font-size:11.5px;color:var(--txt-2)}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:7px;border-radius:1px}
+.legend .l-perfect i{background:var(--txt-3);opacity:.7;height:0;border-top:2px dashed var(--txt-3)}
+.legend .l-you i{background:var(--accent)}
+
+#calibSvg{width:100%;max-width:880px;height:auto;display:block;margin:10px auto 0;overflow:visible}
+.grid-line{stroke:rgba(255,255,255,.055);stroke-width:1}
+.axis-txt{fill:#565C67;font-family:var(--mono);font-size:11px}
+.axis-lbl{fill:#8B929E;font-size:11.5px;font-family:var(--sans)}
+
+.bets{display:flex;flex-direction:column;gap:10px}
+.bet{
+  perspective:1400px;height:112px;
+}
+.bet-inner{
+  position:relative;width:100%;height:100%;
+  transform-style:preserve-3d;
+  transition:transform .72s cubic-bezier(.6,.05,.2,1);
+  cursor:pointer;
+}
+.bet.flipped .bet-inner{transform:rotateY(180deg)}
+.face{
+  position:absolute;inset:0;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  border:1px solid var(--line);border-radius:12px;
+  background:rgba(255,255,255,.021);
+  padding:18px 24px;
+  display:flex;align-items:center;gap:26px;
+  transition:background .35s,border-color .35s;
+  overflow:hidden;
+}
+.bet:hover .face.front{background:rgba(255,255,255,.045);border-color:var(--line-2)}
+.face.back{
+  transform:rotateY(180deg);
+  background:rgba(94,234,212,.028);border-color:rgba(94,234,212,.16);
+  flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;
+  padding:14px 26px;
+}
+.bet-date{font-family:var(--mono);font-size:11px;color:var(--txt-3);width:44px;flex-shrink:0;letter-spacing:.04em}
+.bet-main{flex:1;min-width:0}
+.bet-title{display:flex;align-items:center;gap:10px;margin-bottom:5px}
+.bet-sym{font-family:var(--mono);font-size:13.5px;font-weight:500;letter-spacing:.02em}
+.bet-name{font-size:12px;color:var(--txt-3)}
+.dir{font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:4px;letter-spacing:.08em}
+.dir.long{color:var(--up);background:rgba(240,85,63,.1)}
+.dir.short{color:var(--down);background:rgba(53,192,138,.1)}
+.bet-reason{font-size:12.5px;color:var(--txt-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+
+.conf{width:92px;flex-shrink:0}
+.conf-k{font-size:10px;color:var(--txt-3);letter-spacing:.1em;margin-bottom:7px;display:flex;justify-content:space-between}
+.conf-k b{font-family:var(--mono);color:var(--txt-2);font-weight:400}
+.conf-bar{height:2px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden}
+.conf-bar i{display:block;height:100%;background:var(--accent);border-radius:2px;width:0;transition:width 1.1s var(--ease)}
+
+.pill{
+  font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+  padding:3px 9px;border-radius:4px;border:1px solid;flex-shrink:0;white-space:nowrap;
+}
+.pill.pending{color:var(--txt-3);border-color:rgba(255,255,255,.12)}
+.pill.hit{color:var(--up);border-color:rgba(240,85,63,.3);background:rgba(240,85,63,.07)}
+.pill.miss{color:var(--down);border-color:rgba(53,192,138,.3);background:rgba(53,192,138,.07)}
+
+.ret{font-family:var(--mono);font-size:14px;width:78px;text-align:right;flex-shrink:0;letter-spacing:-.01em}
+.ret.up{color:var(--up)}
+.ret.down{color:var(--down)}
+.ret.dim{color:var(--txt-3);font-size:12px}
+
+.back-q{font-size:10.5px;color:var(--txt-3);letter-spacing:.12em;text-transform:uppercase;font-family:var(--mono)}
+.back-a{font-size:12.5px;color:var(--txt);line-height:1.6}
+.back-a em{color:var(--accent);font-style:normal}
+
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .85s var(--ease),transform .85s var(--ease)}
+.reveal.in{opacity:1;transform:none}
+
+.fab{
+  position:fixed;right:40px;bottom:40px;z-index:20;
+  width:54px;height:54px;border-radius:50%;
+  background:var(--accent);color:#04120F;border:none;cursor:pointer;
+  font-size:26px;font-weight:300;line-height:1;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 10px 34px rgba(94,234,212,.22);
+  transition:transform .4s var(--ease),box-shadow .4s;
+}
+.fab:hover{transform:scale(1.07) rotate(90deg);box-shadow:0 14px 44px rgba(94,234,212,.34)}
+
+.sheet{
+  position:fixed;inset:0;z-index:30;
+  background:rgba(4,5,7,.72);backdrop-filter:blur(14px);
+  display:flex;align-items:flex-end;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .4s var(--ease);
+}
+.sheet.open{opacity:1;pointer-events:auto}
+.sheet-body{
+  width:100%;max-width:620px;background:var(--bg-1);
+  border:1px solid var(--line-2);border-bottom:none;
+  border-radius:20px 20px 0 0;padding:32px 36px 40px;
+  transform:translateY(100%);transition:transform .55s cubic-bezier(.16,1,.3,1);
+  max-height:92vh;overflow-y:auto;
+}
+.sheet.open .sheet-body{transform:none}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}
+.sheet-head h3{font-size:15px;font-weight:500}
+.close{background:none;border:none;color:var(--txt-3);font-size:22px;cursor:pointer;line-height:1;padding:4px}
+.close:hover{color:var(--txt)}
+
+.field{margin-bottom:22px}
+.field label{display:block;font-size:10.5px;color:var(--txt-3);letter-spacing:.14em;text-transform:uppercase;margin-bottom:9px;font-family:var(--mono)}
+.field input[type=text],.field textarea{
+  width:100%;background:rgba(255,255,255,.035);border:1px solid var(--line);
+  border-radius:9px;padding:11px 14px;color:var(--txt);font-family:var(--sans);
+  font-size:13.5px;outline:none;transition:border-color .3s,background .3s;resize:none;
+}
+.field input:focus,.field textarea:focus{border-color:rgba(94,234,212,.4);background:rgba(94,234,212,.03)}
+.field input::placeholder,.field textarea::placeholder{color:var(--txt-3)}
+
+.seg{display:flex;gap:8px}
+.seg button{
+  flex:1;padding:10px;background:rgba(255,255,255,.03);border:1px solid var(--line);
+  border-radius:9px;color:var(--txt-2);font-size:12.5px;cursor:pointer;
+  font-family:var(--sans);transition:all .3s;
+}
+.seg button.on{background:rgba(94,234,212,.1);border-color:rgba(94,234,212,.36);color:var(--accent)}
+.seg button.on[data-dir=short]{background:rgba(53,192,138,.1);border-color:rgba(53,192,138,.36);color:var(--down)}
+.seg button.on[data-dir=long]{background:rgba(240,85,63,.1);border-color:rgba(240,85,63,.36);color:var(--up)}
+
+.conf-slider{display:flex;align-items:center;gap:20px}
+.conf-slider input[type=range]{
+  -webkit-appearance:none;appearance:none;flex:1;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,var(--accent) 0%,var(--accent) var(--p,65%),rgba(255,255,255,.1) var(--p,65%));
+  outline:none;cursor:pointer;
+}
+.conf-slider input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+  background:var(--accent);cursor:grab;
+  box-shadow:0 0 0 4px rgba(94,234,212,.14);
+  transition:transform .2s;
+}
+.conf-slider input[type=range]::-webkit-slider-thumb:active{transform:scale(1.15);cursor:grabbing}
+.conf-big{font-family:var(--mono);font-size:26px;font-weight:300;width:76px;text-align:right;letter-spacing:-.02em}
+.conf-big small{font-size:12px;color:var(--txt-3);margin-left:2px}
+
+.submit{
+  width:100%;padding:14px;margin-top:10px;
+  background:var(--accent);color:#04120F;border:none;border-radius:10px;
+  font-size:13.5px;font-weight:500;font-family:var(--sans);cursor:pointer;
+  letter-spacing:.02em;transition:opacity .3s,transform .2s;
+}
+.submit:hover{opacity:.9;transform:translateY(-1px)}
+
+@media(max-width:920px){
+  header{padding:20px 24px}
+  main{padding:0 24px 120px}
+  .hero{grid-template-columns:1fr;gap:44px;padding:56px 0 52px}
+  .gauge-wrap{order:-1;align-items:flex-start}
+  #gauge{max-width:220px}
+  .bet{height:auto;min-height:120px}
+  .face{flex-wrap:wrap;gap:14px;padding:16px 18px}
+  .bet-reason{width:100%;white-space:normal}
+  .conf{width:100%}
+  .ret{text-align:left}
+  .metrics{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>MIRROR</h1>
+    <span>判断力观测站</span>
+  </div>
+  <div class="hstatus">
+    <span class="dot"></span>
+    <span>142 条记录 · 同步正常</span>
+  </div>
+</header>
+
+<main>
+
+  <section class="hero">
+    <div class="hero-glow"></div>
+    <div>
+      <p class="eyebrow">Calibration · 近 12 个月</p>
+      <div class="hero-num">
+        <span class="num" id="brier">0</span>
+        <span class="dec">分</span>
+      </div>
+      <p class="hero-sub">
+        Brier 分，越低越准。参考值：完美预测 <b>0.00</b>，永远猜一半是 <b>0.25</b>。
+        你在 <b>70%</b> 这一档上，还需要多打一点折扣。
+      </p>
+      <div class="metrics">
+        <div class="metric">
+          <div class="k">实际命中率</div>
+          <div class="v" data-count="58" data-suffix="%">0%</div>
+        </div>
+        <div class="metric">
+          <div class="k">平均自评把握</div>
+          <div class="v" data-count="71" data-suffix="%">0%</div>
+        </div>
+        <div class="metric">
+          <div class="k">校准偏差</div>
+          <div class="v neg num">−13</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="gauge-wrap">
+      <p class="gauge-cap">Actual hit rate</p>
+      <svg id="gauge" viewBox="0 0 220 130" role="img" aria-label="实际命中率 58%"></svg>
+      <p class="gauge-val"><b>58</b> / 100</p>
+    </div>
+  </section>
+
+  <section class="calib-panel reveal">
+    <div class="sec-head">
+      <div>
+        <p class="eyebrow" style="margin-bottom:8px">Calibration curve</p>
+        <h2>你说的把握，和市场给你的答案</h2>
+      </div>
+      <div class="legend">
+        <span class="l-you"><i></i>你的实际命中</span>
+        <span class="l-perfect"><i></i>完美校准</span>
+      </div>
+    </div>
+    <div class="panel">
+      <svg id="calibSvg" viewBox="0 0 660 300" role="img" aria-label="校准曲线：实际命中率持续低于自评置信度"></svg>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head reveal">
+      <div>
+        <p class="eyebrow" style="margin-bottom:8px">The vault</p>
+        <h2>最近的赌注</h2>
+      </div>
+      <p style="font-size:11.5px;color:var(--txt-3)">点击任意一条翻面看复盘</p>
+    </div>
+    <div class="bets" id="bets"></div>
+  </section>
+
+</main>
+
+<button class="fab" id="fab" aria-label="记一条新预测">+</button>
+
+<div class="sheet" id="sheet">
+  <div class="sheet-body">
+    <div class="sheet-head">
+      <h3>下注</h3>
+      <button class="close" id="close">&times;</button>
+    </div>
+
+    <div class="field">
+      <label>标的</label>
+      <input type="text" placeholder="NVDA / BTC / 600519 …" id="f-sym">
+    </div>
+
+    <div class="field">
+      <label>方向</label>
+      <div class="seg" id="seg">
+        <button class="on" data-dir="long">看涨</button>
+        <button data-dir="short">看跌</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>时间窗口</label>
+      <div class="seg" id="segWin">
+        <button data-win="2 周">2 周</button>
+        <button class="on" data-win="1 个月">1 个月</button>
+        <button data-win="3 个月">3 个月</button>
+        <button data-win="半年">半年</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>把握有多大</label>
+      <div class="conf-slider">
+        <input type="range" min="50" max="95" value="70" id="confRange">
+        <div class="conf-big"><span id="confVal">70</span><small>%</small></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>凭什么这么想（一句话）</label>
+      <textarea rows="2" placeholder="核心假设是什么？" id="f-reason"></textarea>
+    </div>
+
+    <div class="field">
+      <label>什么信号出现，说明我错了</label>
+      <textarea rows="2" placeholder="写出证伪条件，这条最有价值" id="f-falsify"></textarea>
+    </div>
+
+    <button class="submit" id="submit">落笔冷冻，不可修改</button>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+const easeOut = p => 1 - Math.pow(1 - p, 4);
+
+function countUp(el, to, dur = 1700, dec = 0, suffix = ''){
+  const start = performance.now();
+  const step = t => {
+    const p = Math.min((t - start) / dur, 1);
+    el.textContent = (to * easeOut(p)).toFixed(dec) + suffix;
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const brierEl = $('#brier');
+countUp(brierEl, 0.184, 1900, 3);
+
+document.querySelectorAll('[data-count]').forEach((el, i) => {
+  setTimeout(() => countUp(el, +el.dataset.count, 1600, 0, '%'), 300 + i * 120);
+});
+
+function drawGauge(){
+  const svg = $('#gauge');
+  const cx = 110, cy = 108, r = 84;
+  const startA = Math.PI, endA = 0;
+  let html = '';
+
+  for (let p = 0; p <= 100; p += 5){
+    const a = startA + (endA - startA) * (p / 100);
+    const major = p % 25 === 0;
+    const r1 = r - (major ? 11 : 6);
+    const x1 = cx + Math.cos(a) * r1, y1 = cy - Math.sin(a) * r1;
+    const x2 = cx + Math.cos(a) * r, y2 = cy - Math.sin(a) * r;
+    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
+      stroke="${major ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.09)'}" stroke-width="${major ? 1.4 : 1}"/>`;
+  }
+
+  const trackLen = Math.PI * r;
+  html += `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}"
+    fill="none" stroke="rgba(255,255,255,.07)" stroke-width="2" stroke-linecap="round"/>`;
+  html += `<path id="gaugeArc" d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}"
+    fill="none" stroke="#5EEAD4" stroke-width="2" stroke-linecap="round"
+    stroke-dasharray="${trackLen}" stroke-dashoffset="${trackLen}"/>`;
+  html += `<line id="needle" x1="${cx}" y1="${cy}" x2="${cx - r + 18}" y2="${cy}"
+    stroke="#E6E8EC" stroke-width="1.6" stroke-linecap="round"
+    style="transform-origin:${cx}px ${cy}px;transform:rotate(0deg);transition:transform 1.5s cubic-bezier(.34,1.35,.5,1)"/>`;
+  html += `<circle cx="${cx}" cy="${cy}" r="3.5" fill="#5EEAD4"/>`;
+  html += `<text x="${cx - r - 4}" y="${cy + 4}" text-anchor="end" class="axis-txt" style="font-size:10px">0</text>`;
+  html += `<text x="${cx + r + 4}" y="${cy + 4}" text-anchor="start" class="axis-txt" style="font-size:10px">100</text>`;
+  svg.innerHTML = html;
+
+  setTimeout(() => {
+    const arc = $('#gaugeArc'), needle = $('#needle');
+    arc.style.transition = 'stroke-dashoffset 1.6s cubic-bezier(.2,.8,.2,1)';
+    arc.style.strokeDashoffset = trackLen * (1 - 0.58);
+    needle.style.transform = `rotate(${-(180 * 0.58)}deg)`;
+  }, 420);
+}
+drawGauge();
+
+function catmullRom(pts){
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++){
+    const p0 = pts[i - 1] || pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] || p2;
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function drawCalib(){
+  const svg = $('#calibSvg');
+  const W = 660, H = 300;
+  const pad = { l: 52, r: 26, t: 20, b: 46 };
+  const xMin = 40, xMax = 95, yMin = 30, yMax = 100;
+  const sx = v => pad.l + (v - xMin) / (xMax - xMin) * (W - pad.l - pad.r);
+  const sy = v => H - pad.b - (v - yMin) / (yMax - yMin) * (H - pad.t - pad.b);
+
+  let g = '';
+
+  for (let v = 40; v <= 100; v += 20){
+    g += `<line class="grid-line" x1="${pad.l}" y1="${sy(v)}" x2="${W - pad.r}" y2="${sy(v)}"/>`;
+    g += `<text class="axis-txt" x="${pad.l - 12}" y="${sy(v) + 4}" text-anchor="end">${v}%</text>`;
+  }
+  for (let c = 50; c <= 90; c += 10){
+    g += `<line class="grid-line" x1="${sx(c)}" y1="${pad.t}" x2="${sx(c)}" y2="${H - pad.b}"/>`;
+    g += `<text class="axis-txt" x="${sx(c)}" y="${H - pad.b + 20}" text-anchor="middle">${c}%</text>`;
+  }
+
+  g += `<text class="axis-lbl" x="${pad.l}" y="${H - 8}">你当时说的把握</text>`;
+  g += `<text class="axis-lbl" x="${W - pad.r}" y="${H - 8}" text-anchor="end">实际命中率</text>`;
+
+  const conf = [50, 60, 70, 80, 90];
+  const perfect = conf.map(c => ({ x: sx(c), y: sy(c) }));
+  const you = [46, 52, 58, 63, 66].map((v, i) => ({ x: sx(conf[i]), y: sy(v) }));
+
+  const dPerfect = catmullRom(perfect);
+  const dYou = catmullRom(you);
+  const dArea = `${dYou} L ${you[you.length - 1].x} ${H - pad.b} L ${you[0].x} ${H - pad.b} Z`;
+
+  g += `<path d="${dArea}" fill="rgba(94,234,212,.07)" opacity="0" id="calibArea"
+        style="transition:opacity 1s ease .9s"/>`;
+  g += `<path d="${dPerfect}" fill="none" stroke="#565C67" stroke-width="1.5"
+        stroke-dasharray="5 5" id="calibPerfect"/>`;
+  g += `<path d="${dYou}" fill="none" stroke="#5EEAD4" stroke-width="2.2"
+        stroke-linecap="round" id="calibYou"/>`;
+
+  you.forEach((p, i) => {
+    g += `<circle cx="${p.x}" cy="${p.y}" r="4" fill="#07080B" stroke="#5EEAD4" stroke-width="2"
+          opacity="0" class="calibDot" style="transition:opacity .4s ease ${0.9 + i * 0.11}s"/>`;
+  });
+
+  const last = you[you.length - 1];
+  g += `<g opacity="0" id="calibTag" style="transition:opacity .6s ease 1.7s">
+    <line x1="${last.x}" y1="${last.y}" x2="${last.x}" y2="${sy(66) - 34}"
+      stroke="rgba(94,234,212,.35)" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="${last.x - 8}" y="${last.y - 42}" text-anchor="end" fill="#5EEAD4"
+      font-family="var(--mono)" font-size="12">缺口 −13pt</text>
+  </g>`;
+
+  svg.innerHTML = g;
+
+  const pYou = $('#calibYou'), pPer = $('#calibPerfect');
+  [[pYou, 1800, 250], [pPer, 1500, 700]].forEach(([p, dur, delay]) => {
+    const len = p.getTotalLength();
+    p.style.strokeDasharray = len;
+    p.style.strokeDashoffset = len;
+    p.style.transition = `stroke-dashoffset ${dur}ms cubic-bezier(.4,.1,.2,1) ${delay}ms`;
+    requestAnimationFrame(() => { p.style.strokeDashoffset = 0; });
+  });
+
+  setTimeout(() => {
+    $('#calibArea').style.opacity = 1;
+    document.querySelectorAll('.calibDot').forEach(d => d.style.opacity = 1);
+    $('#calibTag').style.opacity = 1;
+  }, 100);
+}
+drawCalib();
+
+const bets = [
+  {
+    date: '11.24', sym: 'NVDA', name: '英伟达', dir: 'long', conf: 78,
+    reason: 'Q3 数据中心营收环比未放缓，CoWoS 产能扩产已落地',
+    status: 'pending', ret: null,
+    review: '等待结算。若 12 月底前跌破 178，说明需求端已经见顶。'
+  },
+  {
+    date: '11.21', sym: 'BTC', name: '比特币', dir: 'long', conf: 62,
+    reason: 'ETF 连续 12 日净流入，链上长期持有者未抛售',
+    status: 'hit', ret: '+8.4%',
+    review: '判断对在了资金面上，但低估了波动。逢跌加仓的时机点算错了。'
+  },
+  {
+    date: '11.15', sym: '600519', name: '贵州茅台', dir: 'short', conf: 55,
+    reason: '批价持续走弱，中秋动销不及预期',
+    status: 'hit', ret: '+11.2%',
+    review: '这次是运气。批价确实跌了，但主要原因是我没预料到的渠道去库存，逻辑链是错的。'
+  },
+  {
+    date: '11.08', sym: 'TSLA', name: '特斯拉', dir: 'long', conf: 71,
+    reason: 'FSD 入华获批预期 + 储能业务毛利率改善',
+    status: 'miss', ret: '−6.8%',
+    review: '把「可能发生」当成了「即将发生」。这是我最常犯的错：给传闻贴上了时间表。'
+  }
+];
+
+const betsEl = $('#bets');
+bets.forEach((b, i) => {
+  const el = document.createElement('div');
+  el.className = 'bet reveal';
+  el.innerHTML = `
+    <div class="bet-inner">
+      <div class="face front">
+        <div class="bet-date num">${b.date}</div>
+        <div class="bet-main">
+          <div class="bet-title">
+            <span class="bet-sym">${b.sym}</span>
+            <span class="bet-name">${b.name}</span>
+            <span class="dir ${b.dir}">${b.dir === 'long' ? '看涨' : '看跌'}</span>
+          </div>
+          <div class="bet-reason">${b.reason}</div>
+        </div>
+        <div class="conf">
+          <div class="conf-k"><span>把握</span><b>${b.conf}%</b></div>
+          <div class="conf-bar"><i data-w="${b.conf}"></i></div>
+        </div>
+        <span class="pill ${b.status}">${b.status === 'pending' ? '待结算' : b.status === 'hit' ? '命中' : '落空'}</span>
+        <div class="ret ${b.ret ? (b.ret.startsWith('+') ? 'up' : 'down') : 'dim'}">${b.ret || '—'}</div>
+      </div>
+      <div class="face back">
+        <p class="back-q">复盘</p>
+        <p class="back-a">${b.review.replace(/「(.+?)」/g, '<em>「$1」</em>')}</p>
+      </div>
+    </div>`;
+  el.addEventListener('click', () => el.classList.toggle('flipped'));
+  betsEl.appendChild(el);
+});
+
+const io = new IntersectionObserver(entries => {
+  entries.forEach((e, idx) => {
+    if (e.isIntersecting){
+      const delay = e.target.classList.contains('bet')
+        ? (Array.from(betsEl.children).indexOf(e.target) % 6) * 70
+        : 0;
+      setTimeout(() => {
+        e.target.classList.add('in');
+        e.target.querySelectorAll('.conf-bar i').forEach(bar => {
+          bar.style.width = bar.dataset.w + '%';
+        });
+      }, delay);
+      io.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.15 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+$('#fab').addEventListener('click', () => $('#sheet').classList.add('open'));
+$('#close').addEventListener('click', () => $('#sheet').classList.remove('open'));
+$('#sheet').addEventListener('click', e => {
+  if (e.target.id === 'sheet') e.target.classList.remove('open');
+});
+
+function bindSeg(sel){
+  const box = $(sel);
+  box.addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    box.querySelectorAll('button').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+  });
+}
+bindSeg('#seg');
+bindSeg('#segWin');
+
+const range = $('#confRange'), confVal = $('#confVal');
+function paintRange(){
+  confVal.textContent = range.value;
+  range.style.setProperty('--p', ((range.value - 50) / 45 * 100) + '%');
+}
+range.addEventListener('input', paintRange);
+paintRange();
+
+$('#submit').addEventListener('click', () => {
+  const btn = $('#submit');
+  btn.textContent = '已冷冻 · 不可修改';
+  btn.style.background = 'rgba(94,234,212,.18)';
+  btn.style.color = '#5EEAD4';
+  setTimeout(() => {
+    $('#sheet').classList.remove('open');
+    setTimeout(() => {
+      btn.textContent = '落笔冷冻，不可修改';
+      btn.style.background = '';
+      btn.style.color = '';
+    }, 500);
+  }, 900);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') $('#sheet').classList.remove('open');
+});
+</script>
+</body>
+</html>
