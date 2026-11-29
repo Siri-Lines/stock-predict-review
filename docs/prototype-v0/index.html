@@ -474,7 +474,11 @@ function drawGauge(){
     const arc = $('#gaugeArc'), needle = $('#needle');
     arc.style.transition = 'stroke-dashoffset 1.6s cubic-bezier(.2,.8,.2,1)';
     arc.style.strokeDashoffset = trackLen * (1 - 0.58);
-    needle.style.transform = `rotate(${-(180 * 0.58)}deg)`;
+    // The needle starts pointing left (angle π, the "0" end) and must travel
+    // clockwise to π·(1−p). CSS rotate() turns clockwise on screen while y grows
+    // downwards, so that trip is a *positive* angle — the earlier `-` sent the
+    // needle below the baseline, under an arc that fills over the top.
+    needle.style.transform = `rotate(${180 * 0.58}deg)`;
   }, 420);
 }
 drawGauge();
