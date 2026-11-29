@@ -464,6 +464,14 @@ Assertions 2 and 7 are the ones that will catch an over-broad policy — the
 failure mode where a convenient `or is_demo_thesis(id)` is added without the
 `is_anon()` guard, and every user's statistics silently start including fixtures.
 
+Implemented in `supabase/migrations/20261202000000_demo_mode.sql`, asserted in
+`supabase/tests/database/demo.test.sql`: 38 assertions — the seven above, plus the
+anonymous `trades` / `thesis_trades` guards, `seed_thesis` being unreachable from
+any application role, and the fixture's own integrity (every seeded hash verifies,
+the created event is stamped at `submitted_at`, `seq` order agrees with the
+timestamps, and the record's distribution really does contain both the
+high-confidence misses and the early settlements it claims).
+
 ---
 
 ## 6. Two risks that arrive with the first real user
