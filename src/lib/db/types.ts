@@ -23,7 +23,39 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "reviews": {
+            "demo_theses": {
+                  Row: {
+                    "added_at": string,"dataset": string,"thesis_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_at"?: string,"dataset"?: string,"thesis_id": string
+                  }
+                  Update: {
+                    "added_at"?: string,"dataset"?: string,"thesis_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "demo_theses_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: true
+      referencedRelation: "theses"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "demo_theses_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: true
+      referencedRelation: "thesis_current"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "demo_theses_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: true
+      referencedRelation: "thesis_with_demo"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"reviews": {
                   Row: {
                     "created_at": string,"execution_regret": number | null,"id": string,"lesson": string | null,"main_reason": string | null,"opportunity_regret": number | null,"position_regret": number | null,"redo_plan": string | null,"thesis_id": string,"thesis_regret": number | null,"timing_regret": number | null,"user_id": string
                   }
@@ -46,6 +78,12 @@ isOneToOne: true
       columns: ["thesis_id"]
 isOneToOne: true
       referencedRelation: "thesis_current"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reviews_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: true
+      referencedRelation: "thesis_with_demo"
       referencedColumns: ["id"]
     }
                   ]
@@ -87,6 +125,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "thesis_current"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "thesis_events_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: false
+      referencedRelation: "thesis_with_demo"
+      referencedColumns: ["id"]
     }
                   ]
                 },"thesis_trades": {
@@ -112,6 +156,12 @@ isOneToOne: false
       columns: ["thesis_id"]
 isOneToOne: false
       referencedRelation: "thesis_current"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "thesis_trades_thesis_id_fkey"
+      columns: ["thesis_id"]
+isOneToOne: false
+      referencedRelation: "thesis_with_demo"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "thesis_trades_trade_id_fkey"
@@ -146,11 +196,22 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"thesis_with_demo": {
+                  Row: {
+                    "asset_symbol": string,"claim": string,"current_probability": number | null,"id": string,"initial_probability": number,"is_demo": boolean | null,"market": string,"outcome": boolean | null,"resolution_price": number | null,"resolve_at": string,"resolved_at": string | null,"status": string | null,"submitted_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Functions: {
             "append_update":
 { Args: { "p_new_probability"?: number,"p_reason"?: string,"p_thesis_id": string,"p_update_text": string }; Returns: string
+                           },
+"can_read_thesis":
+{ Args: { "p_thesis_id": string }; Returns: boolean
                            },
 "cancel_thesis":
 { Args: { "p_reason"?: string,"p_thesis_id": string }; Returns: string
@@ -158,8 +219,23 @@ isOneToOne: false
 "demo_attempt_tamper":
 { Args: { "p_thesis_id": string }; Returns: string
                            },
+"demo_user_id":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"is_anon":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"is_demo_thesis":
+{ Args: { "p_thesis_id": string }; Returns: boolean
+                           },
+"owns_thesis":
+{ Args: { "p_thesis_id": string }; Returns: boolean
+                           },
 "resolve_thesis":
 { Args: { "p_note"?: string,"p_outcome": boolean,"p_resolution_price"?: number,"p_thesis_id": string }; Returns: string
+                           },
+"seed_thesis":
+{ Args: { "p_asset_symbol": string,"p_bear_case"?: string,"p_bull_case"?: string,"p_cancel_reason"?: string,"p_cancelled_at"?: string,"p_claim": string,"p_direction"?: string,"p_initial_price"?: number,"p_initial_price_at"?: string,"p_initial_price_source"?: string,"p_market": string,"p_outcome"?: boolean,"p_probability": number,"p_resolution_note"?: string,"p_resolution_price"?: number,"p_resolve_at": string,"p_resolved_at"?: string,"p_review"?: Json,"p_reviewed_at"?: string,"p_submitted_at": string,"p_target_currency"?: string,"p_target_price"?: number,"p_thesis_text": string,"p_update_at"?: string,"p_update_probability"?: number,"p_update_text"?: string }; Returns: string
                            },
 "submit_review":
 { Args: { "p_execution_regret"?: number,"p_lesson"?: string,"p_main_reason"?: string,"p_opportunity_regret"?: number,"p_position_regret"?: number,"p_redo_plan"?: string,"p_thesis_id": string,"p_thesis_regret"?: number,"p_timing_regret"?: number }; Returns: string
