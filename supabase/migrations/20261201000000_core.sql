@@ -1,5 +1,5 @@
 -- =====================================================================
--- MARKET MIND · Migration 001 · Core schema
+-- MIRROR · Migration 001 · Core schema
 -- Principle: the frozen thesis is an immutable snapshot; everything that
 -- happens afterwards is an append-only event. Status is DERIVED, never stored.
 --

@@ -6,7 +6,7 @@
  * layer exists.
  */
 
-export const APP_NAME = 'Market Mind';
+export const APP_NAME = 'Mirror';
 
 export const APP_DESCRIPTION =
   'A personal investment decision journal: frozen predictions, append-only updates, multidimensional regret.';

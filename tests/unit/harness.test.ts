@@ -9,7 +9,7 @@ import { APP_NAME, DEFAULT_LOCALE } from '@/lib/constants';
  */
 describe('test harness', () => {
   it('runs and resolves the @ alias', () => {
-    expect(APP_NAME).toBe('Market Mind');
+    expect(APP_NAME).toBe('Mirror');
   });
 
   /**

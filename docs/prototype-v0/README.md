@@ -51,11 +51,15 @@ removes a thesis from the accuracy statistics — which is why the reason is
 mandatory and the analysis page is obliged to show the cancelled count
 (design-notes §8).
 
-**The name changed**: Mirror → Market Mind, matching `package.json`.
+**The name came back**: the Stage 1 scaffold was briefly called Market Mind; the
+product is Mirror again, matching `package.json`, `APP_NAME` and the title this
+prototype was built under.
 
 ## Files
 
-- `index.html` — the prototype itself, unmodified.
+- `index.html` — the prototype itself, unmodified apart from one fix: the gauge
+  needle rotated the wrong way (a CSS `rotate()` sign), so it pointed below the
+  baseline under a half-filled arc. It now turns into the arc.
 - `2026-11-26-note.md` — the design note written the day it was built, verbatim.
   It records what was believed before any of it had been tested, which is exactly
   why it is worth keeping next to the code that later disagreed with it: the

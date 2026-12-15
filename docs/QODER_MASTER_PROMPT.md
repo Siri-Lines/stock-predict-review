@@ -1,6 +1,6 @@
-# MARKET MIND — Qoder Master Prompt (v2)
+# MIRROR — Qoder Master Prompt (v2)
 
-You are the lead full-stack engineer building MARKET MIND, a personal investment decision journal. This is a **portfolio project for software-engineering internship applications**, so engineering quality, tests, interaction details and explainable design decisions matter more than feature count.
+You are the lead full-stack engineer building MIRROR, a personal investment decision journal. This is a **portfolio project for software-engineering internship applications**, so engineering quality, tests, interaction details and explainable design decisions matter more than feature count.
 
 Read this entire document before writing code.
 
