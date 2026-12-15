@@ -263,7 +263,7 @@ left join public.demo_theses d on d.thesis_id = c.id;
 ### 5.3 Anonymous sign-in, and why the policy has to be scoped carefully
 
 Demo visitors sign in anonymously (`enable_anonymous_sign_ins = true` in
-`config.jsonc`, currently `false`). They get a real JWT with
+`config.jsonc`, local only — production flips it with CAPTCHA, §5.9). They get a real JWT with
 `is_anonymous: true`, so `auth.uid()` is a real UUID — the RLS policies work
 unchanged in shape, which is the entire advantage over handing out a
 `service_role` key.
@@ -471,6 +471,109 @@ any application role, and the fixture's own integrity (every seeded hash verifie
 the created event is stamped at `submitted_at`, `seq` order agrees with the
 timestamps, and the record's distribution really does contain both the
 high-confidence misses and the early settlements it claims).
+
+Stage 5a Remediation (§5.11) revisits five of those assertions from the first
+version: `trades` and `thesis_trades` are now part of the demo read surface, so
+demo.test.sql asserts the anonymous session sees the six fixture trades; the ACL
+and timeline coverage moved into `remediation.test.sql` (86 assertions). The two
+files together hold 124 assertions; all pgTAP files total 167. A live GoTrue /
+PostgREST check lives in `scripts/verify-stage5a-remediation.mjs` (`npm run
+verify:demo`).
+
+---
+
+### 5.11 Stage 5a Remediation — what changed after the independent review
+
+The review found the core promises held, with two Medium defects and a set of
+Low items. The remediation is recorded in full in `docs/stage-5a-remediation.md`;
+the design-relevant points:
+
+**Function ACLs (Medium-1, Low-1).** `create function` grants EXECUTE to
+PUBLIC, and Supabase's default privileges add `anon`/`authenticated`/
+`service_role` — so "granted to authenticated" alone closed nothing. Every
+predicate a policy calls is now explicitly revoked from PUBLIC, `anon` and
+`service_role`, then granted to `authenticated` only: `is_anon`,
+`is_demo_thesis`, `can_read_thesis`, `owns_thesis`, and the two new trade
+predicates below. `demo_user_id()` and `seed_thesis()` keep **no** application
+grant: the owner id is reached only inside SECURITY DEFINER functions, never as
+an RPC. The Stage 1 internals (`thesis_hash`, `thesis_canonical`,
+`forbid_mutation`) were swept too; they are internal-only and never needed the
+implicit PUBLIC grant.
+
+**Demo trades are readable (Medium-2).** The original migration deliberately
+left trades out of demo mode; the review called that a broken demo (the trade
+counters had nothing to count). Two SECURITY DEFINER predicates now mirror
+`can_read_thesis`: `can_read_trade(uuid)` — own row for a registered session, or
+demo-owned row for an anonymous one — and `can_read_thesis_trade(uuid, uuid)`,
+which additionally requires the thesis to be in the demo registry and the trade
+to be demo-owned. Each backs a **SELECT-only** policy (`trades_demo_read`,
+`thesis_trades_demo_read`). The original ALL policies are untouched, so every
+write still requires `not is_anon()`, and a registered session never satisfies
+the demo branch.
+
+**The dataset is fixed in time (Medium-3, Low-7).** The first seed used
+`now() - N days` while the claims named calendar dates — so `#1` was submitted
+in July for a claim about June 30, and the gap drifted on every reset. All 34
+rows now carry absolute UTC instants: `resolve_at` is 23:59 UTC on the date the
+claim can be decided; `submitted_at` is 09:00 UTC on an earlier date; an on-time
+settlement is 06:00 UTC the next day; early settlements (three of them) happen
+before `resolve_at` and their note says 「提前」; reviews follow two days later.
+`seed_thesis` gained guards for `reviewed_at >= resolved_at` and
+`update_at < closing event`. `remediation.test.sql` pins all 34
+claim→submitted/deadline/settled triples, so a change to any claim or date has
+to be made on purpose.
+
+**`is_anon()` reads only the exact boolean.** `(auth.jwt() ->> 'is_anonymous')::boolean`
+would raise on a malformed string claim; `(auth.jwt() -> 'is_anonymous') = to_jsonb(true)`
+returns false for missing, null, numeric or string claims, so an unreadable
+session is never treated as an anonymous demo visitor.
+
+**Table grants (Low-2).** Default privileges had left `anon` with ALL on
+`demo_theses`, `thesis_with_demo` and `thesis_current`. They now carry SELECT
+for `authenticated` only; anon holds nothing.
+
+**Stage 5b (Low-5).** See §5.12.
+
+**Residual, recorded not fixed:** `demo_theses` is readable by every
+authenticated user (membership is not a secret — the rows themselves are still
+filtered); RLS evaluates a SECURITY DEFINER predicate per row (irrelevant at
+this size); the app still reads `thesis_current` until Stage 5b; anonymous
+sign-in is local-only until production enables CAPTCHA with it (§5.9).
+
+### 5.12 Stage 5b data-access requirements
+
+The database layer is ready; Stage 5b is the UI/route layer, and these are hard
+requirements from the remediation:
+
+1. **Read `thesis_with_demo`, not `thesis_current`.** It is
+   `thesis_current` plus `is_demo` (boolean). Every list/detail/analysis query
+   that renders theses or counts them must go through it. `thesis_current` has
+   no demo marker and must not be the source of user-visible rows in demo mode.
+2. **`is_demo` is the badge, not an inference.** Never decide "this is a demo
+   record" from `user_id`, an email, or a client-side flag. For an anonymous
+   session every row the view returns has `is_demo = true`; for a registered
+   user every row has `is_demo = false`.
+3. **Demo rows never enter personal statistics.** Statistics are computed over
+   rows the user owns; the RLS predicate already guarantees a registered
+   session cannot read demo rows, and the anonymous session's read surface is
+   exactly the demo set (34 theses), so a session-level statistics query cannot
+   mix the two. Do not add a client-side filter as a substitute.
+4. **Never present demo rows as the visitor's own.** In an anonymous session the
+   UI shows demo mode as a read-only showcase: no "my record" wording, and the
+   create/update/settle/cancel/review/trade actions are hidden or disabled. The
+   database refuses them anyway (55000 / 42501); the UI should not offer them.
+5. **Trades are read-only too.** An anonymous session reads 6 demo trades and 4
+   `thesis_trades` links; the trade forms and any edit/delete affordance are
+   registered-only.
+6. **The entry point lives in 5b**, not earlier: `signInAnonymously()` from
+   `@supabase/supabase-js` on the existing local stack (anonymous sign-in is
+   enabled in `supabase/config.jsonc` for local development only; production
+   enables it together with CAPTCHA — §6.2). No anonymous UI exists in the
+   database layer.
+7. **ACL surface Stage 5b may call:** the five write RPCs, `verify_thesis`,
+   `demo_attempt_tamper`, plus SELECT on the views. `demo_user_id()` is not an
+   RPC; `seed_thesis` is not an RPC; the six predicates are implementation
+   details and must not be used as application APIs.
 
 ---
 

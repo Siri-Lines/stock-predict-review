@@ -213,6 +213,12 @@ isOneToOne: false
 "can_read_thesis":
 { Args: { "p_thesis_id": string }; Returns: boolean
                            },
+"can_read_thesis_trade":
+{ Args: { "p_thesis_id": string,"p_trade_id": string }; Returns: boolean
+                           },
+"can_read_trade":
+{ Args: { "p_trade_id": string }; Returns: boolean
+                           },
 "cancel_thesis":
 { Args: { "p_reason"?: string,"p_thesis_id": string }; Returns: string
                            },

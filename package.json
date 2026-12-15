@@ -18,7 +18,8 @@
     "test:int": "vitest run -c vitest.integration.config.mts",
     "test:e2e": "playwright test",
     "test:db": "supabase test db",
-    "db:types": "supabase gen types typescript --local > src/lib/db/types.ts"
+    "db:types": "supabase gen types typescript --local > src/lib/db/types.ts",
+    "verify:demo": "node scripts/verify-stage5a-remediation.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

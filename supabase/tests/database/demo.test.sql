@@ -67,11 +67,12 @@ select is(
   (select count(*)::int from public.demo_theses),
   'anonymous read surface equals the demo registry');
 
--- 4. Trades are not part of demo mode: the fixture ships a few, but they belong
--- to the demo user, and the policy has no demo branch.
+-- 4. Trades are part of the demo read surface (Stage 5a Remediation, Medium-2):
+-- the fixture ships six, all owned by the demo user, and an anonymous session
+-- reads exactly those through the SELECT-only demo policy.
 select is(
   (select count(*)::int from public.trades),
-  0, 'anonymous sees no trades');
+  6, 'anonymous sees the six demo trades');
 
 -- 5. And the same set, seen through the view: everything an anonymous session
 -- reads is flagged as demo, so the badge can be trusted rather than guessed from
@@ -86,7 +87,8 @@ select set_config('request.jwt.claims',
 
 -- 6
 select is(
-  (select count(*)::int from public.theses where user_id = public.demo_user_id()),
+  (select count(*)::int from public.theses
+    where id in (select thesis_id from public.demo_theses)),
   0, 'a registered user sees no demo rows (§5.10 #2)');
 
 -- 7. Statistics purity: a registered user's read surface is exactly their own
@@ -195,15 +197,20 @@ select throws_ok(
   'P0002', null, 'demo_attempt_tamper on a demo thesis is not_found for a registered user');
 
 -- 23. seed_thesis grants EXECUTE to nobody. `create function` grants to PUBLIC
--- by default, and PUBLIC includes both application roles, so this asserts the
--- revoke actually happened rather than the function merely being obscure.
-select ok(
-  (select count(*) from pg_proc p
+-- by default, and Supabase's default privileges add anon/authenticated/
+-- service_role — so this checks every principal, PUBLIC included, rather than
+-- only the one role that happened to be named in the first version.
+select is(
+  (select count(*)::int from pg_proc p
    join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname = 'seed_thesis'
-     and has_function_privilege('authenticated', p.oid, 'execute')) = 0,
-  'no application role can execute seed_thesis');
+     and (has_function_privilege('anon', p.oid, 'execute')
+          or has_function_privilege('authenticated', p.oid, 'execute')
+          or has_function_privilege('service_role', p.oid, 'execute')
+          or exists (select 1 from aclexplode(coalesce(p.proacl, '{}'::aclitem[])) a
+                     where a.grantee = 0 and a.privilege_type = 'EXECUTE'))),
+  0, 'no role — PUBLIC, anon, authenticated or service_role — can execute seed_thesis');
 
 -- 24
 select throws_ok(
