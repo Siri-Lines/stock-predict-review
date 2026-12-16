@@ -462,3 +462,16 @@ Only after validation:
 ---
 
 *This document records the current MIRROR product direction. It is intentionally separate from implementation-specific MARKET MIND documentation. Update it when a product decision is validated or materially changed.*
+
+---
+
+## 13. Current Project Status — Paused (2026-12-16)
+
+**MIRROR is currently on hold due to limited compute resources.**
+
+The project has reached a stage where its next meaningful steps depend on sustained AI inference and compute capacity, particularly for the intended long-term companion, memory, reasoning, and Digital Life experience. Those requirements cannot currently be supported, so active development is paused.
+
+This is a resource constraint, not a conclusion that the product direction has been fully validated or disproven. The existing concepts, product directions, design notes, architecture explorations, and code are being preserved as they are. No new implementation phase is currently planned, and there is no committed restart date.
+
+The current decision is to leave the broader MIRROR vision dormant rather than continue building a reduced version that would not represent the intended experience. The existing MARKET MIND foundation and project materials remain in the repository for future reference.
+
